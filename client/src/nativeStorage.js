@@ -106,7 +106,18 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
     recursive: true
   });
   const index = await readIndex();
-  index[key] = { id: String(id), kind, title: title || `Document ${id}`, path, cachedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const previous = index[key] || {};
+  index[key] = {
+    ...previous,
+    id: String(id),
+    kind,
+    title: title || `Document ${id}`,
+    path,
+    sizeBytes: Number(blob?.size) || 0,
+    cachedAt: previous.cachedAt || now,
+    lastAccessedAt: now
+  };
   await SecureStorage.set(INDEX_KEY, index);
   return index[key];
 }
@@ -122,7 +133,8 @@ export async function getCachedNativeDocument(id, kind = "class") {
     try {
       result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
     } catch {
-      // Migrate downloads created by older APKs in the purgeable cache directory.
+      // Migrate downloads created by older APKs from the temporary cache to
+      // persistent app data, then remove the temporary duplicate.
       result = await Filesystem.readFile({ path: entry.path, directory: Directory.Cache });
       await Filesystem.writeFile({
         path: entry.path,
@@ -130,12 +142,22 @@ export async function getCachedNativeDocument(id, kind = "class") {
         directory: Directory.Data,
         recursive: true
       });
+      await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
       result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
     }
+    // Older builds could leave the same file in both directories.
+    await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
     const binary = atob(result.data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return { ...entry, blob: new Blob([bytes], { type: "application/pdf" }) };
+    const updatedEntry = {
+      ...entry,
+      sizeBytes: bytes.byteLength,
+      lastAccessedAt: new Date().toISOString()
+    };
+    index[key] = updatedEntry;
+    await SecureStorage.set(INDEX_KEY, index);
+    return { ...updatedEntry, blob: new Blob([bytes], { type: "application/pdf" }) };
   } catch {
     delete index[key];
     await SecureStorage.set(INDEX_KEY, index);
@@ -145,5 +167,33 @@ export async function getCachedNativeDocument(id, kind = "class") {
 
 export async function listCachedNativeDocuments() {
   const index = await readIndex();
-  return Object.values(index);
+  return Promise.all(Object.values(index).map(async entry => {
+    if (Number(entry.sizeBytes) > 0) return entry;
+    let sizeBytes = 0;
+    try {
+      const stat = await Filesystem.stat({ path: entry.path, directory: Directory.Data });
+      sizeBytes = Number(stat.size) || 0;
+    } catch {
+      try {
+        const stat = await Filesystem.stat({ path: entry.path, directory: Directory.Cache });
+        sizeBytes = Number(stat.size) || 0;
+      } catch {}
+    }
+    return { ...entry, sizeBytes };
+  }));
+}
+
+export async function deleteCachedNativeDocument(id, kind = "class") {
+  if (!(await ensureNativeStorage())) return false;
+  const key = safeDocumentKey(`${kind}-${id}`);
+  const index = await readIndex();
+  const entry = index[key];
+  if (!entry) return false;
+  // Remove only this document's app-private copies. Session data and notes
+  // remain untouched.
+  await Filesystem.deleteFile({ path: entry.path, directory: Directory.Data }).catch(() => {});
+  await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
+  delete index[key];
+  await SecureStorage.set(INDEX_KEY, index);
+  return true;
 }

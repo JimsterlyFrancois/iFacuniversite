@@ -3,7 +3,7 @@ import { apiUrl } from "./apiBase.js";
 import ProfessorManagement from "./ProfessorManagement.jsx";
 import CourseManagement from "./CourseManagement.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
-import { isNativeApp, cacheNativeDocument, getCachedNativeDocument, listCachedNativeDocuments, getNativePrivateNotes, saveNativePrivateNotes } from "./nativeStorage.js";
+import { isNativeApp, cacheNativeDocument, getCachedNativeDocument, listCachedNativeDocuments, deleteCachedNativeDocument, getNativePrivateNotes, saveNativePrivateNotes } from "./nativeStorage.js";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 const destinations = [
@@ -856,11 +856,20 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         </form>}
         {active === "messages" && groups.length > 0 && <div className="student-card"><label>Groupe <select value={selectedGroup} onChange={e => setSelectedGroup(e.target.value)}>{groups.map(g => <option key={g.id} value={g.id}>{g.faculty_name || "Faculté"}{g.option_name ? " · "+g.option_name : ""}{g.study_level_label ? " · "+g.study_level_label : ""}</option>)}</select></label><div className="student-data-list">{messages.map(m => <article className="student-data-item" key={m.id}><strong>{m.first_name} {m.last_name}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small>{user.role === "admin" && <div className="admin-review-actions"><button className="theme-button" onClick={() => editGroupMessage(m)}>Modifier</button><button className="theme-button" onClick={() => deleteGroupMessage(m.id)}>Supprimer</button></div>}</article>)}</div><form onSubmit={sendMessage}><textarea value={messageBody} onChange={e => setMessageBody(e.target.value)} placeholder="Votre message…" maxLength="5000" required /><button className="theme-button">Envoyer</button></form></div>}
         {busy && <p role="status">Chargement…</p>}{feedback && <p className="form-feedback" role="status">{feedback}</p>}
-        {active === "home" && isNativeApp() && cachedDocuments.filter(file => !(file.kind === "library" && items.some(item => String(item.id) === String(file.id)))).length > 0 && <section className="student-card student-offline-downloads">
+        {active === "home" && isNativeApp() && cachedDocuments.length > 0 && <section className="student-card student-offline-downloads">
           <h2>Téléchargements disponibles hors connexion</h2>
-          {cachedDocuments.filter(file => !(file.kind === "library" && items.some(item => String(item.id) === String(file.id)))).map(file => <article className="student-data-item" key={`${file.kind}-${file.id}`}>
-            <div className="document-item-content"><strong>{file.title}</strong><small>Enregistré sur cet appareil · PDF</small></div>
-            <button type="button" className="theme-button" onClick={() => file.kind === "library" ? viewDocument(file.id, file.title) : viewClassDocument(file.id, file.title)}>Lire hors connexion</button>
+          <p className="profile-helper">Espace utilisé : {(cachedDocuments.reduce((total, file) => total + Number(file.sizeBytes || 0), 0) / (1024 * 1024)).toFixed(1)} Mo · {cachedDocuments.length} fichier(s). Les PDF restent séparés pour être ouverts directement, sans décompression à chaque lecture.</p>
+          {cachedDocuments.map(file => <article className="student-data-item" key={`${file.kind}-${file.id}`}>
+            <div className="document-item-content"><strong>{file.title}</strong><small>Enregistré sur cet appareil · PDF · {(Number(file.sizeBytes || 0) / 1024).toFixed(0)} Ko</small></div>
+            <div className="admin-review-actions">
+              <button type="button" className="theme-button" onClick={() => file.kind === "library" ? viewDocument(file.id, file.title) : viewClassDocument(file.id, file.title)}>Lire hors connexion</button>
+              <button type="button" className="theme-button" onClick={async () => {
+                if (!window.confirm(`Supprimer « ${file.title} » de cet appareil ? Le document restera disponible en ligne.`)) return;
+                await deleteCachedNativeDocument(file.id, file.kind);
+                setCachedDocuments(await listCachedNativeDocuments());
+                setFeedback("Copie locale supprimée. Le document original reste disponible en ligne.");
+              }}>Supprimer de l’appareil</button>
+            </div>
           </article>)}
         </section>}
         {active === "home" && <div className="document-search-sticky"><section className="student-card document-search-card">
