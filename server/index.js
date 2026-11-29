@@ -359,10 +359,18 @@ async function requireAuth(req, res, next) {
   const match = /^Bearer ([A-Za-z0-9_-]+)$/.exec(req.get("authorization") || "");
   if (!match) return res.status(401).json({ error: "authentication_required" });
   try {
+    // Rolling session: each successful authenticated request renews the
+    // 30-day inactivity window. Logout and password reset still revoke it.
     const result = await pool.query(
-      `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id
-       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
-       AND u.is_active=TRUE`,
+      `UPDATE sessions s
+       SET expires_at = NOW() + INTERVAL '30 days'
+       FROM users u
+       WHERE s.user_id = u.id
+         AND s.token_hash = $1
+         AND s.revoked_at IS NULL
+         AND s.expires_at > NOW()
+         AND u.is_active = TRUE
+       RETURNING u.*`,
       [hashToken(match[1])]
     );
     if (!result.rowCount) return res.status(401).json({ error: "invalid_or_expired_session" });
@@ -649,14 +657,14 @@ app.post("/api/v1/auth/verify-email", requireDatabase, async (req, res) => {
         const userResult = await client.query("SELECT * FROM users WHERE id=$1", [updated.rows[0].id]);
         const sessionToken = makeToken();
         await client.query(
-          "INSERT INTO sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '7 days')",
+          "INSERT INTO sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '30 days')",
           [updated.rows[0].id, hashToken(sessionToken)]
         );
         await client.query("COMMIT");
         res.set("Cache-Control", "no-store");
         return res.json({
           token: sessionToken,
-          expiresIn: 604800,
+          expiresIn: 2592000,
           user: await getPublicUser(userResult.rows[0]),
           message: "Adresse confirmée. Votre espace iFac est prêt."
         });
@@ -799,9 +807,9 @@ app.post("/api/v1/auth/login", requireDatabase, async (req, res) => {
     }
     if (!user.email_verified_at) return res.status(403).json({ error: "email_not_verified", message: "Confirmez votre adresse e-mail avant de vous connecter." });
     const token = makeToken();
-    await pool.query("INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1,$2,NOW()+INTERVAL '7 days')", [user.id, hashToken(token)]);
+    await pool.query("INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1,$2,NOW()+INTERVAL '30 days')", [user.id, hashToken(token)]);
     res.set("Cache-Control", "no-store");
-    return res.json({ token, expiresIn: 604800, user: await getPublicUser(user) });
+    return res.json({ token, expiresIn: 2592000, user: await getPublicUser(user) });
   } catch (error) {
     console.error("Échec connexion iFac:", error?.message || "unknown");
     return res.status(503).json({ error: "login_unavailable", message: "Le service de connexion est temporairement indisponible." });
