@@ -5,6 +5,7 @@ import { Directory, Filesystem } from "@capacitor/filesystem";
 const native = Capacitor.isNativePlatform();
 const PREFIX = "ifac-universite";
 const INDEX_KEY = "offline_documents_index";
+const SESSION_USER_KEY = "session_user";
 let initialized;
 
 async function ensureNativeStorage() {
@@ -37,10 +38,17 @@ export async function getNativeSession() {
   return (await readSecureValue("session_token", null)) || null;
 }
 
-export async function saveNativeSession(token, email) {
+export async function getNativeSessionUser() {
+  return (await readSecureValue(SESSION_USER_KEY, null)) || null;
+}
+
+export async function saveNativeSession(token, email, user = null) {
   if (!(await ensureNativeStorage())) return;
   await SecureStorage.set("session_token", token);
   if (email) await SecureStorage.set("account_email", email);
+  if (user && typeof user === "object" && !Array.isArray(user)) {
+    await SecureStorage.set(SESSION_USER_KEY, user);
+  }
 }
 
 export async function getNativeSavedEmail() {
@@ -50,6 +58,22 @@ export async function getNativeSavedEmail() {
 export async function clearNativeSession() {
   if (!(await ensureNativeStorage())) return;
   await SecureStorage.remove("session_token");
+  await SecureStorage.remove(SESSION_USER_KEY).catch(() => {});
+}
+
+function privateNotesKey(accountId) {
+  const safeId = String(accountId || "default").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
+  return `private_notes_${safeId}`;
+}
+
+export async function getNativePrivateNotes(accountId) {
+  const notes = await readSecureValue(privateNotesKey(accountId), []);
+  return Array.isArray(notes) ? notes : [];
+}
+
+export async function saveNativePrivateNotes(accountId, notes) {
+  if (!(await ensureNativeStorage())) return;
+  await SecureStorage.set(privateNotesKey(accountId), Array.isArray(notes) ? notes : []);
 }
 
 async function readIndex() {
@@ -78,7 +102,7 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
   await Filesystem.writeFile({
     path,
     data: toBase64(await blob.arrayBuffer()),
-    directory: Directory.Cache,
+    directory: Directory.Data,
     recursive: true
   });
   const index = await readIndex();
@@ -94,7 +118,20 @@ export async function getCachedNativeDocument(id, kind = "class") {
   const entry = index[key];
   if (!entry) return null;
   try {
-    const result = await Filesystem.readFile({ path: entry.path, directory: Directory.Cache });
+    let result;
+    try {
+      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
+    } catch {
+      // Migrate downloads created by older APKs in the purgeable cache directory.
+      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Cache });
+      await Filesystem.writeFile({
+        path: entry.path,
+        data: result.data,
+        directory: Directory.Data,
+        recursive: true
+      });
+      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
+    }
     const binary = atob(result.data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);

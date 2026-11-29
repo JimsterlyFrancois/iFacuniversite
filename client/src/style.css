@@ -1461,3 +1461,74 @@ html[data-ifac-theme="dark"] .student-dark table td,html[data-ifac-theme="dark"]
 .class-document-library.document-grid-mode .pdf-cover-preview{max-height:230px}
 .class-document-library.document-grid-mode .document-cover-details{width:100%}
 .class-document-library.document-list-mode>.student-data-item{display:block}
+
+
+/* Accueil : identité iFac compacte, sobre et lisible sur mobile. */
+.student-identity-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin: 0 0 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--student-border);
+  border-left: 3px solid #f59e0b;
+  border-radius: 14px;
+  background: var(--student-panel);
+}
+.student-identity-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border: 1px solid #f59e0b66;
+  border-radius: 13px;
+  background: #f59e0b18;
+  color: #d97706;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: -.06em;
+}
+.student-dark .student-identity-mark,
+.student-theme-christmas .student-identity-mark { color: #fbbf24; }
+.student-identity-kicker {
+  margin: 0 0 5px;
+  color: #b7791f;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .16em;
+}
+.student-identity-card h2 {
+  margin: 0;
+  color: var(--student-text);
+  font-size: clamp(16px, 2.1vw, 20px);
+  line-height: 1.3;
+  letter-spacing: -.025em;
+}
+.student-identity-card p:not(.student-identity-kicker) {
+  margin: 5px 0 0;
+  color: var(--student-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.student-identity-card small {
+  display: block;
+  margin-top: 3px;
+  color: var(--student-muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.student-offline-downloads h2 { margin-bottom: 12px; }
+.student-offline-downloads > .student-data-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.student-offline-downloads .document-item-content { min-width: 0; }
+.student-offline-downloads .document-item-content strong { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .student-identity-card { align-items: flex-start; gap: 11px; padding: 13px; }
+  .student-identity-mark { flex-basis: 40px; width: 40px; height: 40px; }
+  .student-offline-downloads > .student-data-item { align-items: flex-start; flex-direction: column; }
+}

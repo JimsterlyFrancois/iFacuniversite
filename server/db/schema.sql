@@ -118,10 +118,13 @@ CREATE TABLE personal_notes (
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title VARCHAR(180) NOT NULL,
   body TEXT NOT NULL DEFAULT '',
+  client_id VARCHAR(100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX personal_notes_owner_idx ON personal_notes (user_id, updated_at DESC);
+CREATE UNIQUE INDEX personal_notes_client_id_uidx
+  ON personal_notes (user_id, client_id) WHERE client_id IS NOT NULL;
 
 CREATE TABLE announcements (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
