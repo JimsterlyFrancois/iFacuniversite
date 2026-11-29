@@ -39,8 +39,6 @@ export default function App() {
   const [nextProfessorApplicationId, setNextProfessorApplicationId] = useState(2);
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
-  const [identityScreen, setIdentityScreen] = useState(false);
-  const [identityFeedback, setIdentityFeedback] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [universityId, setUniversityId] = useState("");
@@ -183,7 +181,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!token) return undefined;
+    if (!token || isNativeApp()) return undefined;
     let active = true;
     let inFlight = false;
     const validateSession = async () => {
@@ -228,7 +226,7 @@ export default function App() {
 
   const pendingRoleApplications = (user?.roleApplications || []).some(item => item.status === "pending");
   useEffect(() => {
-    if (!token || !pendingRoleApplications) return undefined;
+    if (!token || !pendingRoleApplications || isNativeApp()) return undefined;
     let inFlight = false;
     const refreshStatus = async () => {
       if (inFlight || document.visibilityState === "hidden") return;
@@ -264,16 +262,6 @@ export default function App() {
     setWorkspaceRole(roles.includes(preferred) ? preferred : (roles[0] || preferred));
   }, [user]);
 
-  useEffect(() => {
-    if (!identityScreen) return undefined;
-    const timer = window.setTimeout(() => {
-      setIdentityScreen(false);
-      if (identityFeedback) setFeedback(identityFeedback);
-      setIdentityFeedback("");
-    }, 10000);
-    return () => window.clearTimeout(timer);
-  }, [identityScreen, identityFeedback]);
-
   function updateProfessorApplication(id, value) {
     setProfessorApplications(rows => rows.map(row => row.id === id ? { ...value, id } : row));
   }
@@ -297,7 +285,7 @@ export default function App() {
           firstName: form.get("firstName"), lastName: form.get("lastName"), email: form.get("email"),
           password: form.get("password"), applications
         }) });
-        setMode("login"); setFeedback(""); setIdentityFeedback(result.message || "Confirmez votre adresse e-mail. Votre demande sera examinée par le responsable du programme."); setIdentityScreen(true);
+        setMode("login"); setFeedback(result.message || "Confirmez votre adresse e-mail. Votre demande sera examinée par le responsable du programme.");
       } else if (mode === "responsible") {
         if (form.get("password") !== form.get("confirmPassword")) throw new Error("Les deux mots de passe ne correspondent pas.");
         const result = await request("/auth/responsible/register", { method: "POST", body: JSON.stringify({
@@ -306,7 +294,7 @@ export default function App() {
           facultyId: facultyId ? Number(facultyId) : null, optionId: optionId ? Number(optionId) : null,
           studyLevelId: studyLevelId ? Number(studyLevelId) : null
         }) });
-        setMode("login"); setFeedback(""); setIdentityFeedback(result.message || "Confirmez votre adresse e-mail. Votre demande sera transmise à votre hiérarchie."); setIdentityScreen(true);
+        setMode("login"); setFeedback(result.message || "Confirmez votre adresse e-mail. Votre demande sera transmise à votre hiérarchie.");
       } else if (mode === "signup") {
         if (form.get("password") !== form.get("confirmPassword")) throw new Error("Les deux mots de passe ne correspondent pas.");
         const result = await request("/auth/register", { method: "POST", body: JSON.stringify({
@@ -314,7 +302,7 @@ export default function App() {
           password: form.get("password"), universityCode: selectedUniversity?.code, facultyCode: selectedFaculty?.code,
           optionCode: selectedOption?.code, studyLevelCode: levels.find(x => String(x.id) === String(studyLevelId))?.code
         }) });
-        setMode("login"); setFeedback(""); setIdentityFeedback(result.message || "Consultez votre e-mail pour confirmer votre compte."); setIdentityScreen(true);
+        setMode("login"); setFeedback(result.message || "Consultez votre e-mail pour confirmer votre compte.");
       } else {
         const result = await request("/auth/login", { method: "POST", body: JSON.stringify({ email: form.get("email"), password: form.get("password") }) });
         if (isNativeApp()) {
@@ -323,7 +311,7 @@ export default function App() {
         } else {
           sessionStorage.setItem("ifac_token", result.token);
         }
-        setToken(result.token); setUser(result.user); setIdentityFeedback(""); setIdentityScreen(true);
+        setToken(result.token); setUser(result.user); setFeedback("");
       }
     } catch (error) { setFeedback(error.message); } finally { setBusy(false); }
   }
@@ -385,8 +373,6 @@ export default function App() {
           setToken(result.token);
           setUser(result.user);
           setFeedback("");
-          setIdentityFeedback("");
-          setIdentityScreen(true);
         } else {
           setMode("login");
           setFeedback(result.message || "Adresse e-mail confirmée. Connectez-vous pour accéder à votre espace.");
@@ -401,8 +387,6 @@ export default function App() {
   }, [verifyToken, verifyTokenHash, verifyType, authAccessToken]);
 
   if (!authReady) return <main className="identity-splash"><div className="identity-splash-content"><img src="/ifac-logo.svg" alt="Emblème iFac Université" className="identity-splash-logo" /><p className="identity-splash-caption">Ouverture de votre espace…</p></div></main>;
-
-  if (identityScreen) return <main className="identity-splash" role="status" aria-live="polite"><div className="identity-splash-content"><img src="/ifac-logo.svg" alt="Emblème iFac Université" className="identity-splash-logo" /><p className="identity-splash-kicker">L’IDENTITÉ UNIVERSITAIRE</p><h1>iFAC <span>UNIVERSITÉ</span></h1><p className="identity-splash-caption">Votre parcours universitaire, mieux organisé.</p><span className="identity-splash-progress" aria-hidden="true" /></div></main>;
 
   if (token && user) {
     const rawRoles = [...new Set([...(user.workspaces || []).map(item => item.role), ...(user.baseRole === "applicant" ? [] : [user.baseRole])].filter(Boolean))];
