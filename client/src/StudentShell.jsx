@@ -3,7 +3,7 @@ import { apiUrl } from "./apiBase.js";
 import ProfessorManagement from "./ProfessorManagement.jsx";
 import CourseManagement from "./CourseManagement.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
-import { isNativeApp, cacheNativeDocument, getCachedNativeDocument, listCachedNativeDocuments } from "./nativeStorage.js";
+import { isNativeApp, cacheNativeDocument, getCachedNativeDocument, listCachedNativeDocuments, getNativePrivateNotes, saveNativePrivateNotes } from "./nativeStorage.js";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 const destinations = [
@@ -109,6 +109,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   const [messages, setMessages] = useState([]);
   const [noteTitle, setNoteTitle] = useState("");
   const [noteBody, setNoteBody] = useState("");
+  const [editingNoteId, setEditingNoteId] = useState(null);
   const [messageBody, setMessageBody] = useState("");
   const [feedback, setFeedback] = useState("");
   const [pdfViewer, setPdfViewer] = useState(null);
@@ -153,17 +154,100 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   const [feedbackCategory, setFeedbackCategory] = useState("suggestion");
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const page = destinations.find(x => x.id === active);
+  const notesAccountKey = user.id || user.email || "default";
+
+  function visiblePrivateNotes(rows) {
+    return rows.filter(note => note._sync !== "delete").sort((a, b) =>
+      String(b.updated_at || b.created_at || "").localeCompare(String(a.updated_at || a.created_at || ""))
+    );
+  }
+
+  async function syncPrivateNotesQueue(initialRows) {
+    let rows = [...initialRows];
+    for (const queuedNote of [...rows]) {
+      const current = rows.find(note => String(note.id) === String(queuedNote.id));
+      if (!current?._sync) continue;
+      if (current._sync === "create") {
+        const result = await request("/notes", {
+          token,
+          method: "POST",
+          body: JSON.stringify({ title: current.title, body: current.body || "", clientId: current.clientId })
+        });
+        rows = rows.map(note => String(note.id) === String(current.id) ? (result.note || note) : note);
+      } else if (current._sync === "update") {
+        const result = await request(`/notes/${current.id}`, {
+          token,
+          method: "PATCH",
+          body: JSON.stringify({ title: current.title, body: current.body || "" })
+        });
+        rows = rows.map(note => String(note.id) === String(current.id) ? (result.note || { ...note, _sync: undefined }) : note);
+      } else if (current._sync === "delete") {
+        if (!String(current.id).startsWith("local-")) {
+          try {
+            await request(`/notes/${current.id}`, { token, method: "DELETE" });
+          } catch (error) {
+            if (error?.status !== 404) throw error;
+          }
+        }
+        rows = rows.filter(note => String(note.id) !== String(current.id));
+      }
+      await saveNativePrivateNotes(notesAccountKey, rows);
+    }
+    return rows;
+  }
+
+  async function loadPrivateNotes() {
+    if (!isNativeApp()) {
+      const result = await request("/notes", { token });
+      setItems(result.data || []);
+      return;
+    }
+    let localRows = await getNativePrivateNotes(notesAccountKey);
+    setItems(visiblePrivateNotes(localRows));
+    try {
+      localRows = await syncPrivateNotesQueue(localRows);
+      const result = await request("/notes", { token });
+      const pending = localRows.filter(note => Boolean(note._sync));
+      const pendingIds = new Set(pending.map(note => String(note.id)));
+      const merged = [
+        ...pending.filter(note => note._sync !== "delete"),
+        ...(result.data || []).filter(note => !pendingIds.has(String(note.id)))
+      ];
+      const ordered = visiblePrivateNotes(merged);
+      await saveNativePrivateNotes(notesAccountKey, ordered);
+      setItems(ordered);
+    } catch {
+      const latestRows = await getNativePrivateNotes(notesAccountKey).catch(() => localRows);
+      setItems(visiblePrivateNotes(latestRows));
+      if (latestRows.length) {
+        setFeedback("Mode hors connexion : vos notes enregistrées sur cet appareil restent disponibles.");
+      } else {
+        setFeedback("Impossible de charger les notes. Réessayez lorsque le réseau sera disponible.");
+      }
+    }
+  }
 
   async function load() {
     setBusy(true); setFeedback("");
     try {
       if (active === "home") {
-        const [documentsResult, announcementsResult, notificationsResult, classDocumentsResult] = await Promise.all([
-          request("/documents", { token }), request("/announcements", { token }), request("/notifications", { token }), request("/class-documents", { token })
-        ]);
-        setItems(documentsResult.data || []);
-        setServiceCounts({ class: (announcementsResult.data || []).length, notifications: (notificationsResult.data || []).length, classDocs: (classDocumentsResult.data || []).length });
-        setUnreadNotificationCount(notificationsResult.unreadCount ?? (notificationsResult.data || []).filter(x => !x.read_at).length);
+        const localFiles = isNativeApp() ? await listCachedNativeDocuments().catch(() => []) : [];
+        if (isNativeApp()) setCachedDocuments(localFiles);
+        try {
+          const [documentsResult, announcementsResult, notificationsResult, classDocumentsResult] = await Promise.all([
+            request("/documents", { token }), request("/announcements", { token }), request("/notifications", { token }), request("/class-documents", { token })
+          ]);
+          setItems(documentsResult.data || []);
+          setServiceCounts({ class: (announcementsResult.data || []).length, notifications: (notificationsResult.data || []).length, classDocs: (classDocumentsResult.data || []).length });
+          setUnreadNotificationCount(notificationsResult.unreadCount ?? (notificationsResult.data || []).filter(x => !x.read_at).length);
+        } catch (error) {
+          if (!isNativeApp() || localFiles.length === 0) throw error;
+          setItems(localFiles.filter(file => file.kind === "library").map(file => ({
+            ...file, created_at: file.cachedAt, mime_type: "application/pdf", offlineOnly: true
+          })));
+          setServiceCounts({ class: 0, notifications: 0, classDocs: 0 });
+          setFeedback("Mode hors connexion : les documents téléchargés restent accessibles.");
+        }
       }
       if (active === "class") {
         const r = await request("/announcements", { token });
@@ -174,7 +258,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         }));
         setItems(decorated);
       }
-      if (active === "notes") { const r = await request("/notes", { token }); setItems(r.data || []); }
+      if (active === "notes") await loadPrivateNotes();
       if (active === "classDocs") {
         const requests = [request("/class-documents", { token })];
         if (user.role === "professor") requests.push(request("/professor/assignments", { token }));
@@ -219,6 +303,16 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   }
   useEffect(() => { load(); }, [active, selectedGroup, selectedClassKey]);
   useEffect(() => { if (isNativeApp()) listCachedNativeDocuments().then(setCachedDocuments).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!isNativeApp() || active !== "notes") return undefined;
+    const reconnect = () => { void loadPrivateNotes(); };
+    window.addEventListener("online", reconnect);
+    window.addEventListener("focus", reconnect);
+    return () => {
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("focus", reconnect);
+    };
+  }, [active, token, notesAccountKey]);
   useEffect(() => () => { if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url); }, [pdfViewer?.url]);
   useEffect(() => {
     let alive = true;
@@ -230,9 +324,69 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   }, [token, user.role]);
   useEffect(() => () => { items.forEach(item => { if (item.imageUrl) URL.revokeObjectURL(item.imageUrl); }); }, [items]);
   async function saveNote(e) {
-    e.preventDefault(); setBusy(true); setFeedback("");
-    try { await request("/notes", { token, method: "POST", body: JSON.stringify({ title: noteTitle, body: noteBody }) }); setNoteTitle(""); setNoteBody(""); await load(); setFeedback("Note enregistrée."); }
-    catch (e) { setFeedback(e.message); } finally { setBusy(false); }
+    e.preventDefault();
+    const title = noteTitle.trim();
+    const body = noteBody;
+    if (!title) return;
+    setBusy(true); setFeedback("");
+    try {
+      if (isNativeApp()) {
+        let rows = await getNativePrivateNotes(notesAccountKey);
+        if (editingNoteId !== null) {
+          const existing = rows.find(note => String(note.id) === String(editingNoteId));
+          rows = rows.map(note => String(note.id) === String(editingNoteId) ? {
+            ...note,
+            title,
+            body,
+            updated_at: new Date().toISOString(),
+            _sync: note._sync === "create" || String(note.id).startsWith("local-") ? "create" : "update"
+          } : note);
+          if (!existing) throw new Error("note_not_found");
+        } else {
+          const randomId = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+          const clientId = `ifac-${randomId}`;
+          const now = new Date().toISOString();
+          rows.unshift({
+            id: `local-${clientId}`, clientId, title, body,
+            created_at: now, updated_at: now, _sync: "create"
+          });
+        }
+        await saveNativePrivateNotes(notesAccountKey, rows);
+        setItems(visiblePrivateNotes(rows));
+        setNoteTitle(""); setNoteBody(""); setEditingNoteId(null);
+        setFeedback("Note enregistrée sur cet appareil. Synchronisation en attente du réseau.");
+        try {
+          await syncPrivateNotesQueue(rows);
+          await loadPrivateNotes();
+          setFeedback("Note enregistrée et synchronisée.");
+        } catch {
+          // Keep the encrypted local copy and retry when the app reconnects.
+          setFeedback("Note conservée sur cet appareil. Elle sera synchronisée au retour du réseau.");
+        }
+      } else {
+        if (editingNoteId !== null) {
+          await request(`/notes/${editingNoteId}`, { token, method: "PATCH", body: JSON.stringify({ title, body }) });
+        } else {
+          await request("/notes", { token, method: "POST", body: JSON.stringify({ title, body }) });
+        }
+        setNoteTitle(""); setNoteBody(""); setEditingNoteId(null); await load();
+        setFeedback(editingNoteId !== null ? "Note modifiée." : "Note enregistrée.");
+      }
+    } catch (error) { setFeedback(error.message); }
+    finally { setBusy(false); }
+  }
+
+  function editNote(note) {
+    setEditingNoteId(note.id);
+    setNoteTitle(note.title || "");
+    setNoteBody(note.body || "");
+    document.querySelector(".note-form input")?.focus();
+  }
+
+  function cancelNoteEdit() {
+    setEditingNoteId(null);
+    setNoteTitle("");
+    setNoteBody("");
   }
   async function uploadDocument(e) {
     e.preventDefault(); const formElement = e.currentTarget; const form = new FormData(formElement); setBusy(true); setFeedback("");
@@ -318,8 +472,30 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   }
   async function deleteNote(id) {
     if (!window.confirm("Supprimer cette note privée ?")) return;
-    try { await request(`/notes/${id}`, { token, method: "DELETE" }); await load(); }
-    catch (e) { setFeedback(e.message); }
+    try {
+      if (isNativeApp()) {
+        let rows = await getNativePrivateNotes(notesAccountKey);
+        const note = rows.find(item => String(item.id) === String(id));
+        if (!note) return;
+        if (note._sync === "create" || String(note.id).startsWith("local-")) {
+          rows = rows.filter(item => String(item.id) !== String(id));
+        } else {
+          rows = rows.map(item => String(item.id) === String(id) ? { ...item, _sync: "delete" } : item);
+        }
+        await saveNativePrivateNotes(notesAccountKey, rows);
+        setItems(visiblePrivateNotes(rows));
+        try {
+          rows = await syncPrivateNotesQueue(rows);
+          await saveNativePrivateNotes(notesAccountKey, rows);
+          setFeedback("Note supprimée.");
+        } catch {
+          setFeedback("Suppression enregistrée sur cet appareil. Elle sera synchronisée au retour du réseau.");
+        }
+      } else {
+        await request(`/notes/${id}`, { token, method: "DELETE" });
+        await load();
+      }
+    } catch (error) { setFeedback(error.message); }
   }
   async function createSubject(e) {
     e.preventDefault(); setBusy(true); setFeedback("");
@@ -536,6 +712,15 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
     <header className="student-topbar"><a className="brand" href="#accueil" onClick={e => {e.preventDefault();setActive("home");}}><img className="brand-logo" src="/ifac-logo.svg" alt="" /><span>iFac <span className="brand-light">universite</span></span></a><div className="student-top-actions"><ThemeToggle theme={theme} onToggleTheme={onToggleTheme} /><span className="preview-pill">{user.firstName} {user.lastName}</span>{onOpenGeneralAdmin && <button className="subtle-button" onClick={onOpenGeneralAdmin}>Console générale</button>}<button className="subtle-button" onClick={onLogout}>Déconnexion</button></div></header>
     <div className="student-body"><aside className="student-sidebar" aria-label="Navigation principale"><p className="student-nav-caption">ESPACE ÉTUDIANT</p>{visibleDestinations.map(x => <button key={x.id} className={active === x.id ? "student-nav-item selected" : "student-nav-item"} onClick={() => setActive(x.id)}><span className={"nav-symbol nav-symbol-" + x.id}><NavigationIcon name={x.id} theme={theme} /></span><span>{x.label}</span>{badgeCount(x.id)>0 && <span className="nav-count">{badgeText(badgeCount(x.id))}</span>}</button>)}<div className="student-sidebar-note">{displayUniversityName}</div></aside>
       <section className="student-main" aria-live="polite"><div className="student-welcome"><div><p className="student-eyebrow">ESPACE UNIVERSITAIRE</p><h1>{headings[active][0]}</h1><p>{headings[active][1]}</p></div><span className="student-campus-badge">{displayUniversityName}</span></div>
+        {active === "home" && <section className="student-identity-card" aria-label="Identité iFac Université">
+          <span className="student-identity-mark" aria-hidden="true">iF</span>
+          <div>
+            <p className="student-identity-kicker">iFAC UNIVERSITÉ</p>
+            <h2>Votre parcours universitaire, autrement.</h2>
+            <p>Un espace pour apprendre, partager et progresser.</p>
+            <small>Retrouvez vos ressources et avancez à votre rythme.</small>
+          </div>
+        </section>}
         
         {active === "professors" && user.role === "admin" && <ProfessorManagement token={token} request={request} />}
         {active === "courses" && user.role === "admin" && <CourseManagement token={token} request={request} />}
@@ -660,9 +845,24 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         {active === "adminMessages" && user.role === "admin" && <section className="student-card student-data-list"><h2>Messages des groupes</h2>{adminGroupMessages.length===0?<p>Aucun message de groupe.</p>:adminGroupMessages.map(m=><article className="student-data-item" key={m.id}><strong>{m.first_name} {m.last_name} · Groupe {m.group_id}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small><div className="admin-review-actions"><button className="theme-button" onClick={()=>editGroupMessage(m)}>Modifier</button><button className="theme-button" onClick={()=>deleteGroupMessage(m.id)}>Supprimer</button></div></article>)}</section>}
         {active === "notifications" && <section className="student-card student-data-list"><h2>Mes notifications</h2>{notifications.length === 0 ? <p>Aucune notification pour le moment.</p> : notifications.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>Un document a été approuvé pour le cours : {item.course}</p><small>{new Date(item.created_at).toLocaleString()} · {item.read_at ? "Lue" : "Non lue"}</small>{!item.read_at && <button className="theme-button" onClick={() => markNotificationRead(item.id)}>Marquer comme lue</button>}</article>)}</section>}
         {active === "classAdmin" && user.role === "admin" && <><section className="student-card note-form"><h2>Classes de l’université</h2><label className="field">Sélectionner une classe<select value={selectedClassKey} onChange={e => setSelectedClassKey(e.target.value)}><option value="">Choisir une classe</option>{classList.map(c => { const key = [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":"); return <option key={key} value={key}>{c.faculty_name} · {c.option_name} · {c.study_level_label}</option>; })}</select></label>{classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey) && <p>Étudiants : {classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey).student_count} · Délégués : {classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey).delegate_count} / 3</p>}</section><section className="student-card student-data-list"><h2>Étudiants et délégués</h2>{classStudents.length === 0 ? <p>Aucun étudiant trouvé pour cette classe.</p> : classStudents.map(student => <article className="student-data-item" key={student.id}><strong>{student.first_name} {student.last_name}</strong><p>{student.email} · {student.role}</p>{student.role === "delegate" ? <button className="theme-button" onClick={() => removeDelegate(student.id)} disabled={busy}>Retirer le rôle</button> : <button className="theme-button" onClick={() => assignDelegate(student.id)} disabled={busy || (classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey)?.delegate_count || 0) >= 3}>Désigner délégué</button>}</article>)}</section><section className="student-card student-data-list"><h2>Gestion des documents de classe</h2>{pendingClassDocuments.length === 0 ? <p>Aucun document publié pour le moment.</p> : pendingClassDocuments.map(doc => <article className="student-data-item" key={doc.id}><strong>{doc.title}</strong><p>{doc.course} · {doc.uploader_first_name} {doc.uploader_last_name}</p><small>{doc.faculty_name} · {doc.option_name} · {doc.study_level_label} · Statut : {doc.status === "pending" ? "À examiner" : doc.status === "approved" ? "Publié" : "Refusé"}</small><div className="admin-review-actions"><button className="theme-button" onClick={() => viewClassDocument(doc.id,doc.title)}>Consulter le PDF</button><button className="theme-button" onClick={() => editClassDocument(doc)} disabled={busy}>Modifier</button>{doc.status === "pending" && <><button className="theme-button" onClick={() => reviewClassDocument(doc.id,"approved")} disabled={busy}>Publier</button><button className="theme-button" onClick={() => reviewClassDocument(doc.id,"rejected")} disabled={busy}>Refuser</button></>}<button className="theme-button" onClick={() => deleteClassDocument(doc.id)} disabled={busy}>Supprimer</button></div></article>)}</section></>}
-        {active === "notes" && <form className="student-card note-form" onSubmit={saveNote}><h2>Ajouter une note</h2><input value={noteTitle} onChange={e => setNoteTitle(e.target.value)} placeholder="Titre de la note" maxLength="180" required /><textarea value={noteBody} onChange={e => setNoteBody(e.target.value)} placeholder="Écrire votre note privée…" maxLength="50000" rows="4" /><button className="theme-button" disabled={busy}>Enregistrer la note</button></form>}
+        {active === "notes" && <form className="student-card note-form" onSubmit={saveNote}>
+          <h2>{editingNoteId !== null ? "Modifier la note" : "Ajouter une note"}</h2>
+          <input value={noteTitle} onChange={e => setNoteTitle(e.target.value)} placeholder="Titre de la note" maxLength="180" required />
+          <textarea value={noteBody} onChange={e => setNoteBody(e.target.value)} placeholder="Écrire votre note privée…" maxLength="50000" rows="4" />
+          <div className="admin-review-actions">
+            <button className="theme-button" disabled={busy}>{editingNoteId !== null ? "Enregistrer les modifications" : "Enregistrer la note"}</button>
+            {editingNoteId !== null && <button type="button" className="theme-button" onClick={cancelNoteEdit}>Annuler</button>}
+          </div>
+        </form>}
         {active === "messages" && groups.length > 0 && <div className="student-card"><label>Groupe <select value={selectedGroup} onChange={e => setSelectedGroup(e.target.value)}>{groups.map(g => <option key={g.id} value={g.id}>{g.faculty_name || "Faculté"}{g.option_name ? " · "+g.option_name : ""}{g.study_level_label ? " · "+g.study_level_label : ""}</option>)}</select></label><div className="student-data-list">{messages.map(m => <article className="student-data-item" key={m.id}><strong>{m.first_name} {m.last_name}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small>{user.role === "admin" && <div className="admin-review-actions"><button className="theme-button" onClick={() => editGroupMessage(m)}>Modifier</button><button className="theme-button" onClick={() => deleteGroupMessage(m.id)}>Supprimer</button></div>}</article>)}</div><form onSubmit={sendMessage}><textarea value={messageBody} onChange={e => setMessageBody(e.target.value)} placeholder="Votre message…" maxLength="5000" required /><button className="theme-button">Envoyer</button></form></div>}
         {busy && <p role="status">Chargement…</p>}{feedback && <p className="form-feedback" role="status">{feedback}</p>}
+        {active === "home" && isNativeApp() && cachedDocuments.filter(file => !(file.kind === "library" && items.some(item => String(item.id) === String(file.id)))).length > 0 && <section className="student-card student-offline-downloads">
+          <h2>Téléchargements disponibles hors connexion</h2>
+          {cachedDocuments.filter(file => !(file.kind === "library" && items.some(item => String(item.id) === String(file.id)))).map(file => <article className="student-data-item" key={`${file.kind}-${file.id}`}>
+            <div className="document-item-content"><strong>{file.title}</strong><small>Enregistré sur cet appareil · PDF</small></div>
+            <button type="button" className="theme-button" onClick={() => file.kind === "library" ? viewDocument(file.id, file.title) : viewClassDocument(file.id, file.title)}>Lire hors connexion</button>
+          </article>)}
+        </section>}
         {active === "home" && <div className="document-search-sticky"><section className="student-card document-search-card">
           <label className="field" htmlFor="document-search">Rechercher dans les documents</label>
           <div className="document-search-control">
@@ -673,7 +873,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         </section></div>}
         {active !== "profile" && active !== "notes" && active !== "messages" && active !== "groupAdmin" && <section className={active === "home" ? `student-card student-data-list document-library ${documentViewMode === "grid" ? "document-grid-mode" : "document-list-mode"}` : "student-card student-data-list"}>{displayedItems.length === 0 && !busy ? <p>{active === "home" && documentSearch.trim() ? "Aucun document ne correspond à votre recherche." : active === "home" ? "Aucun document disponible pour le moment." : "Aucun élément disponible pour le moment."}</p> : displayedItems.map(item => <article className="student-data-item" key={item.id}>{active === "home" && <PdfCoverPreview id={item.id} title={item.title} token={token} endpoint={`/api/v1/documents/${item.id}/download`} compact={documentViewMode === "list"} />}{item.imageUrl && <img className="announcement-flyer" src={item.imageUrl} alt="Visuel de l’annonce" />}<div className="document-item-content"><strong title={item.title}>{item.title}</strong>{item.subject && <p>Matière : {item.subject}</p>}<p>{item.body || (item.mime_type ? `${item.mime_type} · ${Math.round(Number(item.file_size_bytes || 0)/1024)} Ko` : "")}</p><small>{item.created_at ? new Date(item.created_at).toLocaleString() : ""}</small>{active === "home" && <><button className="theme-button" onClick={() => viewDocument(item.id, item.title)}>Lire le PDF</button>{isNativeApp() && !isDocumentCached("library", item.id) && <button className="theme-button" onClick={() => downloadDocument(item.id, item.title)}>Télécharger dans l’application</button>}{isNativeApp() && isDocumentCached("library", item.id) && <small className="cached-document-label">Déjà disponible hors connexion</small>}{user.role === "admin" && <button className="theme-button" onClick={() => deleteDocument(item.id)}>Retirer le document</button>}</>}</div></article>)}</section>}
         
-        {active === "notes" && <section className="student-card student-data-list">{items.length === 0 && !busy ? <p>Aucune note enregistrée.</p> : items.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>{item.body}</p><small>Modifiée : {new Date(item.updated_at).toLocaleString()}</small><button className="theme-button" onClick={() => deleteNote(item.id)}>Supprimer</button></article>)}</section>}
+        {active === "notes" && <section className="student-card student-data-list">{items.length === 0 && !busy ? <p>Aucune note enregistrée.</p> : items.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>{item.body}</p><small>Modifiée : {new Date(item.updated_at || item.created_at).toLocaleString()}{item._sync ? " · En attente de synchronisation" : ""}</small><div className="admin-review-actions"><button className="theme-button" onClick={() => editNote(item)}>Modifier</button><button className="theme-button" onClick={() => deleteNote(item.id)}>Supprimer</button></div></article>)}</section>}
         {active === "messages" && groups.length === 0 && !busy && <section className="student-card"><p>Aucun groupe de messagerie ne vous est encore attribué.</p></section>}
       </section></div>
     <nav className="student-mobile-nav" aria-label="Navigation principale">
