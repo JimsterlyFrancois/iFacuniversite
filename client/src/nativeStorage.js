@@ -102,7 +102,7 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
   await Filesystem.writeFile({
     path,
     data: toBase64(await blob.arrayBuffer()),
-    directory: Directory.Cache,
+    directory: Directory.Data,
     recursive: true
   });
   const index = await readIndex();
@@ -118,7 +118,20 @@ export async function getCachedNativeDocument(id, kind = "class") {
   const entry = index[key];
   if (!entry) return null;
   try {
-    const result = await Filesystem.readFile({ path: entry.path, directory: Directory.Cache });
+    let result;
+    try {
+      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
+    } catch {
+      // Migrate downloads created by older APKs in the purgeable cache directory.
+      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Cache });
+      await Filesystem.writeFile({
+        path: entry.path,
+        data: result.data,
+        directory: Directory.Data,
+        recursive: true
+      });
+      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
+    }
     const binary = atob(result.data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
