@@ -10,7 +10,7 @@ import GeneralAdminShell from "./GeneralAdminShell.jsx";
 import PlatformAnnouncementFeed from "./PlatformAnnouncementFeed.jsx";
 import AcademicCourseRequestFields from "./AcademicCourseRequestFields.jsx";
 import { readCatalogCache, writeCatalogCache } from "./catalogCache.js";
-import { isNativeApp, getNativeSession, getNativeSavedEmail, saveNativeSession, clearNativeSession } from "./nativeStorage.js";
+import { isNativeApp, getNativeSession, getNativeSessionUser, getNativeSavedEmail, saveNativeSession, clearNativeSession } from "./nativeStorage.js";
 
 function Field({ label, children }) { return <label className="field"><span>{label}</span>{children}</label>; }
 
@@ -168,9 +168,10 @@ export default function App() {
     (async () => {
       try {
         if (isNativeApp()) {
-          const [storedToken, email] = await Promise.all([getNativeSession(), getNativeSavedEmail()]);
+          const [storedToken, email, storedUser] = await Promise.all([getNativeSession(), getNativeSavedEmail(), getNativeSessionUser()]);
           if (!active) return;
           setSavedEmail(email);
+          if (storedToken && storedUser) setUser(storedUser);
           if (storedToken) setToken(storedToken);
         } else {
           setToken(sessionStorage.getItem("ifac_token") || "");
@@ -182,21 +183,48 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!token) return;
-    request("/auth/me", { token }).then(r => setUser(r.user)).catch(async error => {
-      // A timeout, offline device, or server error does not invalidate a session.
-      // Only an explicit authentication rejection should remove the saved token.
-      if (error?.status === 401 || error?.status === 403) {
-        if (isNativeApp()) await clearNativeSession().catch(() => {});
-        else sessionStorage.removeItem("ifac_token");
-        setToken("");
-        setUser(null);
-        setFeedback("Votre session a expiré. Connectez-vous à nouveau.");
-      } else {
-        setFeedback("Connexion au serveur impossible. Votre session est conservée ; réessayez lorsque le réseau sera disponible.");
+    if (!token) return undefined;
+    let active = true;
+    let inFlight = false;
+    const validateSession = async () => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const result = await request("/auth/me", { token });
+        if (!active) return;
+        setUser(result.user);
+        if (isNativeApp()) {
+          await saveNativeSession(token, result.user?.email || savedEmail, result.user).catch(() => {});
+        }
+        setFeedback("");
+      } catch (error) {
+        // A timeout, offline device, or server error never invalidates a local session.
+        // Only an explicit authentication rejection removes the secure session.
+        if (error?.status === 401 || error?.status === 403) {
+          if (isNativeApp()) await clearNativeSession().catch(() => {});
+          else sessionStorage.removeItem("ifac_token");
+          if (!active) return;
+          setToken("");
+          setUser(null);
+          setFeedback("Votre session a expiré. Connectez-vous à nouveau.");
+        } else if (active) {
+          setFeedback("Mode hors connexion : votre espace et vos données enregistrées restent accessibles sur cet appareil.");
+        }
+      } finally {
+        inFlight = false;
       }
-    });
-  }, [token]);
+    };
+    void validateSession();
+    window.addEventListener("online", validateSession);
+    window.addEventListener("focus", validateSession);
+    document.addEventListener("visibilitychange", validateSession);
+    return () => {
+      active = false;
+      window.removeEventListener("online", validateSession);
+      window.removeEventListener("focus", validateSession);
+      document.removeEventListener("visibilitychange", validateSession);
+    };
+  }, [token, savedEmail]);
 
   const pendingRoleApplications = (user?.roleApplications || []).some(item => item.status === "pending");
   useEffect(() => {
@@ -287,7 +315,7 @@ export default function App() {
       } else {
         const result = await request("/auth/login", { method: "POST", body: JSON.stringify({ email: form.get("email"), password: form.get("password") }) });
         if (isNativeApp()) {
-          await saveNativeSession(result.token, String(form.get("email") || "").trim());
+          await saveNativeSession(result.token, String(form.get("email") || "").trim(), result.user);
           setSavedEmail(String(form.get("email") || "").trim());
         } else {
           sessionStorage.setItem("ifac_token", result.token);
@@ -348,7 +376,7 @@ export default function App() {
     request("/auth/verify-email", { method: "POST", body: JSON.stringify(payload) })
       .then(async result => {
         if (result.token && result.user) {
-          if (isNativeApp()) await saveNativeSession(result.token, result.user.email);
+          if (isNativeApp()) await saveNativeSession(result.token, result.user.email, result.user);
           else sessionStorage.setItem("ifac_token", result.token);
           setToken(result.token);
           setUser(result.user);
