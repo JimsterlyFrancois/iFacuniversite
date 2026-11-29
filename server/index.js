@@ -820,6 +820,21 @@ app.get("/api/v1/auth/me", requireAuth, async (req, res) => {
   catch { return res.status(503).json({ error: "profile_unavailable", message: "Impossible de charger les informations du profil." }); }
 });
 
+let personalNoteClientIdReady;
+async function ensurePersonalNoteClientId() {
+  if (!personalNoteClientIdReady) {
+    personalNoteClientIdReady = pool.query(`
+      ALTER TABLE public.personal_notes ADD COLUMN IF NOT EXISTS client_id VARCHAR(100);
+      CREATE UNIQUE INDEX IF NOT EXISTS personal_notes_client_id_uidx
+        ON public.personal_notes(user_id, client_id) WHERE client_id IS NOT NULL;
+    `).catch(error => {
+      personalNoteClientIdReady = null;
+      throw error;
+    });
+  }
+  await personalNoteClientIdReady;
+}
+
 app.get("/api/v1/notes", requireAuth, async (req, res) => {
   try {
     const result = await pool.query("SELECT id,title,body,created_at,updated_at FROM personal_notes WHERE user_id=$1 ORDER BY updated_at DESC", [req.user.id]);
@@ -827,10 +842,29 @@ app.get("/api/v1/notes", requireAuth, async (req, res) => {
   } catch { return res.status(503).json({ error: "notes_unavailable" }); }
 });
 app.post("/api/v1/notes", requireAuth, async (req, res) => {
-  const { title, body = "" } = req.body || {};
-  if (typeof title !== "string" || !title.trim() || title.length > 180 || typeof body !== "string" || body.length > 50000) return res.status(400).json({ error: "invalid_note" });
+  const { title, body = "", clientId = null } = req.body || {};
+  if (typeof title !== "string" || !title.trim() || title.length > 180 || typeof body !== "string" || body.length > 50000
+    || (clientId !== null && (typeof clientId !== "string" || !/^[A-Za-z0-9_-]{8,100}$/.test(clientId)))) {
+    return res.status(400).json({ error: "invalid_note" });
+  }
   try {
-    const result = await pool.query("INSERT INTO personal_notes(user_id,title,body) VALUES($1,$2,$3) RETURNING id,title,body,created_at,updated_at", [req.user.id,title.trim(),body]);
+    let result;
+    if (clientId) {
+      // A stable client ID makes a retried offline note creation idempotent.
+      await ensurePersonalNoteClientId();
+      result = await pool.query(
+        `INSERT INTO personal_notes(user_id,title,body,client_id) VALUES($1,$2,$3,$4)
+         ON CONFLICT (user_id,client_id) WHERE client_id IS NOT NULL
+         DO UPDATE SET title=EXCLUDED.title,body=EXCLUDED.body,updated_at=NOW()
+         RETURNING id,title,body,created_at,updated_at`,
+        [req.user.id,title.trim(),body,clientId]
+      );
+    } else {
+      result = await pool.query(
+        "INSERT INTO personal_notes(user_id,title,body) VALUES($1,$2,$3) RETURNING id,title,body,created_at,updated_at",
+        [req.user.id,title.trim(),body]
+      );
+    }
     return res.status(201).json({ note: result.rows[0] });
   } catch { return res.status(503).json({ error: "note_save_failed" }); }
 });
