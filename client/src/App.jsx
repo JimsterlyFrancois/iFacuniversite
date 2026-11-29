@@ -236,6 +236,9 @@ export default function App() {
       try {
         const result = await request("/auth/me", { token });
         setUser(result.user);
+        if (isNativeApp()) {
+          await saveNativeSession(token, result.user?.email || savedEmail, result.user).catch(() => {});
+        }
       } catch {
         // Keep the current screen available; the next focus or interval retries.
       } finally {
@@ -345,6 +348,7 @@ export default function App() {
     try {
       const result = await request("/auth/me", { token });
       setUser(result.user);
+      if (isNativeApp()) await saveNativeSession(token, result.user?.email || savedEmail, result.user).catch(() => {});
       setFeedback("");
     } catch (error) {
       setFeedback(error.message || "Impossible d’actualiser le statut de votre demande.");
