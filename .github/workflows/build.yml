@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - integration/ifac-plus-base
+      - rebuild/android-first-working-baseline
   pull_request:
     branches:
       - main
