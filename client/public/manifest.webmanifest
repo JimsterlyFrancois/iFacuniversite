@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "iFac Université",
+  "short_name": "iFac",
+  "description": "Espace numérique universitaire iFac.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111111",
+  "theme_color": "#eab308",
+  "icons": [
+    {
+      "src": "/ifac-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
