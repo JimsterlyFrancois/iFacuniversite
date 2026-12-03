@@ -55,6 +55,7 @@ jobs:
         run: npm run build
         env:
           VITE_API_BASE_URL: https://i-facuniversite.vercel.app
+          VITE_NEON_REALTIME_URL: https://ep-square-sound-b477cxay.rt.c-6.us-east-2.aws.neon.tech/
 
       - name: Generate iOS native project
         run: npx cap add ios
