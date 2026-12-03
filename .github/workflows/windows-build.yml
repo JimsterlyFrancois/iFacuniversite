@@ -10,6 +10,9 @@ on:
       - "desktop/**"
       - "package.json"
       - "client/**"
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
