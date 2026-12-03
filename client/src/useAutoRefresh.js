@@ -31,14 +31,20 @@ export default function useAutoRefresh(callback, enabled = true, intervalMs = 30
       return Boolean(active.closest("form"));
     };
     const refresh = async (force = false) => {
-      if (disposed || inFlight || document.visibilityState === "hidden" || isEditing()) return;
+      if (disposed || document.visibilityState === "hidden" || isEditing()) return;
+      if (inFlight) { if (force) pendingRealtime = true; return; }
       if (!force && (Date.now() - lastActivity < 5000 || prefersLowDataConnection())) return;
       inFlight = true;
       try {
         await callback({ silent: true });
         if (force) pendingRealtime = false;
       } catch { /* Background errors must not interrupt the current task. */ }
-      finally { inFlight = false; }
+      finally {
+        inFlight = false;
+        if (pendingRealtime && !disposed && document.visibilityState !== "hidden" && !isEditing()) {
+          window.setTimeout(() => refresh(true), 350);
+        }
+      }
     };
     const onFocus = () => { markActivity(); window.setTimeout(() => refresh(true), 1200); };
     const onVisibility = () => {
