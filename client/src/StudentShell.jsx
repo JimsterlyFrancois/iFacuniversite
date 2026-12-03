@@ -393,6 +393,44 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
     } catch (e) { setFeedback(e.message); } finally { setBusy(false); }
   }
   useEffect(() => { load(); }, [active, selectedGroup, selectedClassKey]);
+  useEffect(() => {
+    let timer;
+    let pending = false;
+    const isEditing = () => {
+      const activeElement = document.activeElement;
+      return Boolean(activeElement && (
+        activeElement.isContentEditable ||
+        /^(INPUT|TEXTAREA|SELECT)$/.test(activeElement.tagName) ||
+        activeElement.closest("form")
+      ));
+    };
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return;
+      if (isEditing()) {
+        pending = true;
+        return;
+      }
+      pending = false;
+      void load();
+    };
+    const onRealtimeChange = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(refresh, 350);
+    };
+    const onFocusOut = () => {
+      if (pending) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(refresh, 450);
+      }
+    };
+    window.addEventListener("ifac:realtime-change", onRealtimeChange);
+    document.addEventListener("focusout", onFocusOut, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("ifac:realtime-change", onRealtimeChange);
+      document.removeEventListener("focusout", onFocusOut, true);
+    };
+  }, [active, selectedGroup, selectedClassKey, token, user.role]);
   useEffect(() => { if (isNativeApp()) listCachedNativeDocuments().then(setCachedDocuments).catch(() => {}); }, []);
   useEffect(() => {
     if (!isNativeApp() || active !== "notes") return undefined;
