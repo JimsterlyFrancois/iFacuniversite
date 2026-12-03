@@ -18,8 +18,7 @@
     "cap:open:ios": "cap open ios",
     "android:configure-release": "node scripts/configure-android-release.mjs",
     "desktop:dev": "electron .",
-    "desktop:build:win": "electron-builder --win nsis portable",
-    "prebuild": "node scripts/report-npm-audit.mjs"
+    "desktop:build:win": "electron-builder --win nsis portable"
   },
   "dependencies": {
     "express": "^5.1.0",
