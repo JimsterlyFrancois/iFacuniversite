@@ -21,6 +21,7 @@ export default function useAutoRefresh(callback, enabled = true, intervalMs = 30
     let disposed = false;
     let lastActivity = Date.now();
     let pendingRealtime = false;
+    let realtimeVersion = 0;
 
     const markActivity = () => { lastActivity = Date.now(); };
     const isEditing = () => {
@@ -35,9 +36,10 @@ export default function useAutoRefresh(callback, enabled = true, intervalMs = 30
       if (inFlight) { if (force) pendingRealtime = true; return; }
       if (!force && (Date.now() - lastActivity < 5000 || prefersLowDataConnection())) return;
       inFlight = true;
+      const versionAtStart = realtimeVersion;
       try {
         await callback({ silent: true });
-        if (force) pendingRealtime = false;
+        if (force && versionAtStart === realtimeVersion) pendingRealtime = false;
       } catch { /* Background errors must not interrupt the current task. */ }
       finally {
         inFlight = false;
@@ -58,6 +60,7 @@ export default function useAutoRefresh(callback, enabled = true, intervalMs = 30
       window.setTimeout(() => refresh(true), 1200);
     };
     const onRealtimeChange = () => {
+      realtimeVersion += 1;
       pendingRealtime = true;
       window.setTimeout(() => refresh(true), 350);
     };
