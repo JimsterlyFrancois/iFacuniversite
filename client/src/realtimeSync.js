@@ -4,7 +4,7 @@ import { request } from "./apiRequest.js";
 const realtimeUrl = import.meta.env.VITE_NEON_REALTIME_URL;
 
 export async function startRealtimeSync(token) {
-  if (!token || !realtimeUrl || (typeof navigator !== "undefined" && !navigator.onLine)) {
+  if (!token || !realtimeUrl) {
     return () => {};
   }
 
@@ -37,7 +37,7 @@ export async function startRealtimeSync(token) {
   };
 
   const scheduleReconnect = (delay = 2000) => {
-    if (stopped || reconnecting) return;
+    if (stopped || reconnecting || (typeof navigator !== "undefined" && !navigator.onLine)) return;
     reconnecting = true;
     window.clearTimeout(reconnectTimer);
     reconnectTimer = window.setTimeout(async () => {
@@ -71,7 +71,9 @@ export async function startRealtimeSync(token) {
     scheduleRenewal(sealedQuery.expiresAt);
   };
 
-  const reconnect = () => scheduleReconnect(0);
+  const reconnect = () => {
+    if (document.visibilityState === "visible") scheduleReconnect(0);
+  };
   window.addEventListener("online", reconnect);
   document.addEventListener("visibilitychange", reconnect);
 
