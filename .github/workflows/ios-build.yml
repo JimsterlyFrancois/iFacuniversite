@@ -1,0 +1,93 @@
+name: iOS native build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/ios-build.yml"
+      - "package.json"
+      - "capacitor.config.json"
+      - "client/**"
+      - "scripts/**"
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Set up Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Build web assets
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: https://i-facuniversite.vercel.app
+
+      - name: Generate iOS native project
+        run: npx cap add ios
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Build iPhone device app (unsigned)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ifac-ios-device" \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package unsigned iPhone app
+        run: |
+          APP_PATH="$RUNNER_TEMP/ifac-ios-device/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$RUNNER_TEMP/iFac-Universite-iPhone-unsigned.zip"
+
+      - name: Build iOS Simulator app
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ifac-ios-simulator" \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package simulator app
+        run: |
+          APP_PATH="$RUNNER_TEMP/ifac-ios-simulator/Build/Products/Release-iphonesimulator/App.app"
+          test -d "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$RUNNER_TEMP/iFac-Universite-iOS-Simulator.zip"
+
+      - name: Upload iOS build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: iFac-Universite-iOS-native
+          path: |
+            ${{ runner.temp }}/iFac-Universite-iPhone-unsigned.zip
+            ${{ runner.temp }}/iFac-Universite-iOS-Simulator.zip
+          if-no-files-found: error
+          retention-days: 14
