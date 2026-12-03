@@ -57,7 +57,8 @@ async function checkForUpdate(force = false) {
   updateCheckPromise = (async () => {
     try {
       // The plugin must acknowledge the running bundle before an update can be staged.
-      await markCurrentBundleReady();
+      const readyResult = await markCurrentBundleReady();
+      if (!readyResult) throw new Error("ota_current_bundle_not_ready");
 
       const platform = Capacitor.getPlatform();
       const manifestUrl = getOtaManifestUrl(platform);
