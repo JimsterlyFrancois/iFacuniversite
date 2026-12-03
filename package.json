@@ -16,7 +16,9 @@
     "cap:sync": "cap sync",
     "cap:open:android": "cap open android",
     "cap:open:ios": "cap open ios",
-    "android:configure-release": "node scripts/configure-android-release.mjs"
+    "android:configure-release": "node scripts/configure-android-release.mjs",
+    "desktop:dev": "electron .",
+    "desktop:build:win": "electron-builder --win nsis portable"
   },
   "dependencies": {
     "express": "^5.1.0",
@@ -41,6 +43,44 @@
     "@vitejs/plugin-react": "^5.0.0",
     "concurrently": "^9.2.0",
     "vite": "^7.1.0",
-    "@capacitor/cli": "^8.0.0"
+    "@capacitor/cli": "^8.0.0",
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "main": "desktop/main.cjs",
+  "build": {
+    "appId": "ht.edu.ifac.universite",
+    "productName": "iFac Université",
+    "directories": {
+      "output": "artifacts/windows"
+    },
+    "files": [
+      "desktop/**/*",
+      "dist/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }
