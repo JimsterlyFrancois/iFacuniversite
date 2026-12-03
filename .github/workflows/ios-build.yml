@@ -36,6 +36,9 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Apply compatible dependency security fixes
+        run: npm audit fix
+
       - name: Run automated tests
         run: npm test
 
