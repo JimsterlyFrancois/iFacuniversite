@@ -84,6 +84,97 @@ function PdfCoverPreview({ id, title, token, endpoint, compact = false }) {
   </div>;
 }
 
+
+function PdfReader({ source, token, remote = false, title }) {
+  const canvasRef = useRef(null);
+  const [documentRef, setDocumentRef] = useState(null);
+  const [pageNumber, setPageNumber] = useState(1);
+  const [pageCount, setPageCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    let loadingTask;
+    let loadedDocument;
+    setLoading(true);
+    setError("");
+    setDocumentRef(null);
+    setPageNumber(1);
+    (async () => {
+      try {
+        const pdfjs = await import("pdfjs-dist");
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        loadingTask = pdfjs.getDocument(remote ? {
+          url: source,
+          httpHeaders: token ? { Authorization: `Bearer ${token}` } : {},
+          disableStream: true,
+          disableAutoFetch: true,
+          rangeChunkSize: 128 * 1024
+        } : { url: source });
+        loadedDocument = await loadingTask.promise;
+        if (!active) { await loadedDocument.destroy(); return; }
+        setDocumentRef(loadedDocument);
+        setPageCount(loadedDocument.numPages);
+        setLoading(false);
+      } catch (cause) {
+        if (active) { setError(cause?.message || "Impossible d’ouvrir ce PDF."); setLoading(false); }
+      }
+    })();
+    return () => {
+      active = false;
+      if (loadedDocument) void loadedDocument.destroy();
+      else if (loadingTask) void loadingTask.destroy();
+    };
+  }, [source, token, remote]);
+  useEffect(() => {
+    if (!documentRef || !canvasRef.current) return undefined;
+    let cancelled = false;
+    let renderTask;
+    (async () => {
+      try {
+        const page = await documentRef.getPage(pageNumber);
+        if (cancelled) return;
+        const canvas = canvasRef.current;
+        const availableWidth = Math.max(280, canvas.parentElement?.clientWidth || 720);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(1.65, availableWidth / baseViewport.width);
+        const viewport = page.getViewport({ scale });
+        const pixelRatio = Math.min(1.5, window.devicePixelRatio || 1);
+        canvas.width = Math.ceil(viewport.width * pixelRatio);
+        canvas.height = Math.ceil(viewport.height * pixelRatio);
+        canvas.style.width = `${Math.ceil(viewport.width)}px`;
+        canvas.style.height = `${Math.ceil(viewport.height)}px`;
+        const context = canvas.getContext("2d", { alpha: false });
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        renderTask = page.render({
+          canvasContext: context,
+          viewport,
+          transform: pixelRatio === 1 ? null : [pixelRatio, 0, 0, pixelRatio, 0, 0],
+          background: "#ffffff"
+        });
+        await renderTask.promise;
+        page.cleanup();
+      } catch (cause) {
+        if (!cancelled && cause?.name !== "RenderingCancelledException") setError("Cette page n’a pas pu être affichée.");
+      }
+    })();
+    return () => { cancelled = true; renderTask?.cancel(); };
+  }, [documentRef, pageNumber]);
+  return <div className="pdf-reader-body">
+    <div className="pdf-reader-toolbar">
+      <button type="button" className="theme-button" disabled={!documentRef || pageNumber <= 1} onClick={() => setPageNumber(n => Math.max(1, n - 1))}>Précédente</button>
+      <span>{loading ? "Ouverture du PDF…" : `Page ${pageNumber} / ${pageCount}`}</span>
+      <button type="button" className="theme-button" disabled={!documentRef || pageNumber >= pageCount} onClick={() => setPageNumber(n => Math.min(pageCount, n + 1))}>Suivante</button>
+    </div>
+    <div className="pdf-reader-page">
+      {loading && <p className="pdf-reader-status">Chargement de la première page…</p>}
+      {error && <p className="pdf-reader-status" role="alert">{error}</p>}
+      <canvas ref={canvasRef} className="pdf-reader-canvas" aria-label={`Page ${pageNumber} de ${title}`} />
+    </div>
+  </div>;
+}
+
 function NavigationIcon({ name, theme = "light" }) {
   const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" };
   const christmas = theme === "christmas";
@@ -438,13 +529,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
     catch (error) { setFeedback(error.message); }
   }
   async function viewPdf(endpoint, title) {
-    try {
-      const response = await fetch(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
-      if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.message || data.error || "Ouverture du PDF impossible."); }
-      const blob = await response.blob();
-      if (blob.type && blob.type !== "application/pdf") throw new Error("Le fichier reçu n’est pas un PDF valide.");
-      setPdfViewer({ url: URL.createObjectURL(blob), title: title || "Lecture du document PDF" });
-    } catch (error) { setFeedback(error.message); }
+    setPdfViewer({ url: apiUrl(endpoint), token, remote: true, title: title || "Lecture du document PDF" });
   }
   async function viewDocument(id, title) {
     if (isNativeApp()) {
@@ -843,7 +928,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
               <section className="student-card student-data-list profile-tool-card"><div className="profile-tool-heading"><span className="profile-tool-icon">CHAT</span><div><h3>Groupes créés</h3><p>Groupes de toutes les facultés, options et classes de l’université.</p></div></div>{adminGroups.length===0?<p>Aucun groupe créé pour le moment.</p>:adminGroups.map(g=><article className="student-data-item" key={g.id}><strong>{g.faculty_name || "Faculté"}{g.option_name ? " · "+g.option_name : ""}{g.study_level_label ? " · "+g.study_level_label : ""}</strong><p>{g.group_type==="faculty"?"Groupe de faculté":g.group_type==="option"?"Groupe d’option":"Groupe de niveau / classe"} · {g.member_count} membre(s)</p></article>)}</section></div>}
         {active === "adminMessages" && user.role === "admin" && <section className="student-card student-data-list"><h2>Boîte de réception des délégués</h2>{delegateMessages.length === 0 ? <p>Aucun message reçu des délégués.</p> : delegateMessages.map(m => <article className="student-data-item" key={m.id}><strong>{m.subject}</strong><p>{m.body}</p><small>{m.first_name} {m.last_name} · {m.email} · {m.faculty_name || "Faculté"} · {m.option_name || "Option"} · {m.study_level_label || "Niveau"}</small><small>{new Date(m.created_at).toLocaleString()} · {m.read_at ? "Lu" : "Non lu"}</small>{!m.read_at && <button className="theme-button" onClick={() => markDelegateMessageRead(m.id)}>Marquer comme lu</button>}<button className="theme-button" onClick={() => editDelegateMessage(m)}>Modifier</button><button className="theme-button" onClick={() => deleteDelegateMessage(m.id)}>Supprimer</button></article>)}</section>}
         {active === "adminMessages" && user.role === "admin" && <section className="student-card student-data-list"><h2>Messages des groupes</h2>{adminGroupMessages.length===0?<p>Aucun message de groupe.</p>:adminGroupMessages.map(m=><article className="student-data-item" key={m.id}><strong>{m.first_name} {m.last_name} · Groupe {m.group_id}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small><div className="admin-review-actions"><button className="theme-button" onClick={()=>editGroupMessage(m)}>Modifier</button><button className="theme-button" onClick={()=>deleteGroupMessage(m.id)}>Supprimer</button></div></article>)}</section>}
-        {active === "notifications" && <section className="student-card student-data-list"><h2>Mes notifications</h2>{notifications.length === 0 ? <p>Aucune notification pour le moment.</p> : notifications.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>Un document a été approuvé pour le cours : {item.course}</p><small>{new Date(item.created_at).toLocaleString()} · {item.read_at ? "Lue" : "Non lue"}</small>{!item.read_at && <button className="theme-button" onClick={() => markNotificationRead(item.id)}>Marquer comme lue</button>}</article>)}</section>}
+        {active === "notifications" && <section className="student-card student-data-list"><h2>Mes notifications</h2>{notifications.length === 0 ? <p>Aucune notification pour le moment.</p> : notifications.map(item => <article className="student-data-item notification-post" key={item.id}>{(item.imageUrl || item.image_url) && <img className="announcement-flyer" src={item.imageUrl || item.image_url} alt="Image jointe à la notification" loading="lazy" decoding="async" />}<div className="notification-post-content"><strong>{item.title}</strong><p>{item.body || `Un document a été approuvé pour le cours : ${item.course || ""}`}</p><small>{new Date(item.created_at).toLocaleString()} · {item.read_at ? "Lue" : "Non lue"}</small>{!item.read_at && <button className="theme-button" onClick={() => markNotificationRead(item.id)}>Marquer comme lue</button>}</div></article>)}</section>}
         {active === "classAdmin" && user.role === "admin" && <><section className="student-card note-form"><h2>Classes de l’université</h2><label className="field">Sélectionner une classe<select value={selectedClassKey} onChange={e => setSelectedClassKey(e.target.value)}><option value="">Choisir une classe</option>{classList.map(c => { const key = [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":"); return <option key={key} value={key}>{c.faculty_name} · {c.option_name} · {c.study_level_label}</option>; })}</select></label>{classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey) && <p>Étudiants : {classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey).student_count} · Délégués : {classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey).delegate_count} / 3</p>}</section><section className="student-card student-data-list"><h2>Étudiants et délégués</h2>{classStudents.length === 0 ? <p>Aucun étudiant trouvé pour cette classe.</p> : classStudents.map(student => <article className="student-data-item" key={student.id}><strong>{student.first_name} {student.last_name}</strong><p>{student.email} · {student.role}</p>{student.role === "delegate" ? <button className="theme-button" onClick={() => removeDelegate(student.id)} disabled={busy}>Retirer le rôle</button> : <button className="theme-button" onClick={() => assignDelegate(student.id)} disabled={busy || (classList.find(c => [c.university_id,c.faculty_id,c.option_id,c.study_level_id].join(":") === selectedClassKey)?.delegate_count || 0) >= 3}>Désigner délégué</button>}</article>)}</section><section className="student-card student-data-list"><h2>Gestion des documents de classe</h2>{pendingClassDocuments.length === 0 ? <p>Aucun document publié pour le moment.</p> : pendingClassDocuments.map(doc => <article className="student-data-item" key={doc.id}><strong>{doc.title}</strong><p>{doc.course} · {doc.uploader_first_name} {doc.uploader_last_name}</p><small>{doc.faculty_name} · {doc.option_name} · {doc.study_level_label} · Statut : {doc.status === "pending" ? "À examiner" : doc.status === "approved" ? "Publié" : "Refusé"}</small><div className="admin-review-actions"><button className="theme-button" onClick={() => viewClassDocument(doc.id,doc.title)}>Consulter le PDF</button><button className="theme-button" onClick={() => editClassDocument(doc)} disabled={busy}>Modifier</button>{doc.status === "pending" && <><button className="theme-button" onClick={() => reviewClassDocument(doc.id,"approved")} disabled={busy}>Publier</button><button className="theme-button" onClick={() => reviewClassDocument(doc.id,"rejected")} disabled={busy}>Refuser</button></>}<button className="theme-button" onClick={() => deleteClassDocument(doc.id)} disabled={busy}>Supprimer</button></div></article>)}</section></>}
         {active === "notes" && <form className="student-card note-form" onSubmit={saveNote}>
           <h2>{editingNoteId !== null ? "Modifier la note" : "Ajouter une note"}</h2>
@@ -880,7 +965,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
           </div>
           <div className="document-toolbar"><p className="document-search-count" aria-live="polite">{filteredDocuments.length} document{filteredDocuments.length > 1 ? "s" : ""} trouvé{filteredDocuments.length > 1 ? "s" : ""}</p><div className="document-view-switch" role="group" aria-label="Mode d’affichage"><button type="button" className={documentViewMode === "grid" ? "selected" : ""} aria-pressed={documentViewMode === "grid"} onClick={() => changeDocumentView("grid")}>Carré</button><button type="button" className={documentViewMode === "list" ? "selected" : ""} aria-pressed={documentViewMode === "list"} onClick={() => changeDocumentView("list")}>En ligne</button></div></div>
         </section></div>}
-        {active !== "profile" && active !== "notes" && active !== "messages" && active !== "groupAdmin" && <section className={active === "home" ? `student-card student-data-list document-library ${documentViewMode === "grid" ? "document-grid-mode" : "document-list-mode"}` : "student-card student-data-list"}>{displayedItems.length === 0 && !busy ? <p>{active === "home" && documentSearch.trim() ? "Aucun document ne correspond à votre recherche." : active === "home" ? "Aucun document disponible pour le moment." : "Aucun élément disponible pour le moment."}</p> : displayedItems.map(item => <article className="student-data-item" key={item.id}>{active === "home" && !item.offlineOnly && <PdfCoverPreview id={item.id} title={item.title} token={token} endpoint={`/api/v1/documents/${item.id}/download`} compact={documentViewMode === "list"} />}{item.imageUrl && <img className="announcement-flyer" src={item.imageUrl} alt="Visuel de l’annonce" />}<div className="document-item-content"><strong title={item.title}>{item.title}</strong>{item.subject && <p>Matière : {item.subject}</p>}<p>{item.body || (item.mime_type ? `${item.mime_type} · ${Math.round(Number(item.file_size_bytes || 0)/1024)} Ko` : "")}</p><small>{item.created_at ? new Date(item.created_at).toLocaleString() : ""}</small>{active === "home" && <><button className="theme-button" onClick={() => viewDocument(item.id, item.title)}>Lire le PDF</button>{isNativeApp() && !isDocumentCached("library", item.id) && <button className="theme-button" onClick={() => downloadDocument(item.id, item.title)}>Télécharger dans l’application</button>}{isNativeApp() && isDocumentCached("library", item.id) && <small className="cached-document-label">Déjà disponible hors connexion</small>}{user.role === "admin" && <button className="theme-button" onClick={() => deleteDocument(item.id)}>Retirer le document</button>}</>}</div></article>)}</section>}
+        {active !== "profile" && active !== "notes" && active !== "messages" && active !== "groupAdmin" && <section className={active === "home" ? `student-card student-data-list document-library ${documentViewMode === "grid" ? "document-grid-mode" : "document-list-mode"}` : "student-card student-data-list"}>{displayedItems.length === 0 && !busy ? <p>{active === "home" && documentSearch.trim() ? "Aucun document ne correspond à votre recherche." : active === "home" ? "Aucun document disponible pour le moment." : "Aucun élément disponible pour le moment."}</p> : displayedItems.map(item => <article className={active === "class" ? "student-data-item announcement-post" : "student-data-item"} key={item.id}>{active === "home" && !item.offlineOnly && <PdfCoverPreview id={item.id} title={item.title} token={token} endpoint={`/api/v1/documents/${item.id}/download`} compact={documentViewMode === "list"} />}{item.imageUrl && <img className="announcement-flyer" src={item.imageUrl} alt="Visuel de l’annonce" loading="lazy" decoding="async" />}<div className="document-item-content"><strong title={item.title}>{item.title}</strong>{item.subject && <p>Matière : {item.subject}</p>}<p>{item.body || (item.mime_type ? `${item.mime_type} · ${Math.round(Number(item.file_size_bytes || 0)/1024)} Ko` : "")}</p><small>{item.created_at ? new Date(item.created_at).toLocaleString() : ""}</small>{active === "home" && <><button className="theme-button" onClick={() => viewDocument(item.id, item.title)}>Lire le PDF</button>{isNativeApp() && !isDocumentCached("library", item.id) && <button className="theme-button" onClick={() => downloadDocument(item.id, item.title)}>Télécharger dans l’application</button>}{isNativeApp() && isDocumentCached("library", item.id) && <small className="cached-document-label">Déjà disponible hors connexion</small>}{user.role === "admin" && <button className="theme-button" onClick={() => deleteDocument(item.id)}>Retirer le document</button>}</>}</div></article>)}</section>}
         
         {active === "notes" && <section className="student-card student-data-list">{items.length === 0 && !busy ? <p>Aucune note enregistrée.</p> : items.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>{item.body}</p><small>Modifiée : {new Date(item.updated_at || item.created_at).toLocaleString()}{item._sync ? " · En attente de synchronisation" : ""}</small><div className="admin-review-actions"><button className="theme-button" onClick={() => editNote(item)}>Modifier</button><button className="theme-button" onClick={() => deleteNote(item.id)}>Supprimer</button></div></article>)}</section>}
         {active === "messages" && groups.length === 0 && !busy && <section className="student-card"><p>Aucun groupe de messagerie ne vous est encore attribué.</p></section>}
@@ -892,6 +977,6 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       <button type="button" className={active === "notifications" ? "mobile-nav-item selected" : "mobile-nav-item"} aria-current={active === "notifications" ? "page" : undefined} aria-label="Notifications" title="Notifications" onClick={() => setActive("notifications")}><span className="mobile-nav-symbol"><NavigationIcon name="notifications" theme={theme} /></span><span className="mobile-nav-label">Notifications</span>{badgeCount("notifications")>0 && <span className="nav-count">{badgeText(badgeCount("notifications"))}</span>}</button>
       <button type="button" className={active === "profile" ? "mobile-nav-item selected" : "mobile-nav-item"} aria-current={active === "profile" ? "page" : undefined} aria-label="Profil" title="Profil" onClick={() => setActive("profile")}>{profileImage ? <img className="mobile-nav-avatar" src={profileImage} alt="" /> : <span className="mobile-nav-symbol"><NavigationIcon name="profile" theme={theme} /></span>}<span className="mobile-nav-label">Profil</span></button>
     </nav>
-    {pdfViewer && <div className="pdf-reader-overlay" role="dialog" aria-modal="true" aria-label="Lecteur PDF"><section className="pdf-reader-panel"><header className="pdf-reader-header"><div><strong>{pdfViewer.title}</strong><small>Lecteur PDF intégré à iFacuniversite</small></div><button type="button" className="theme-button" onClick={() => setPdfViewer(null)}>Fermer</button></header><iframe className="pdf-reader-frame" src={pdfViewer.url} title={pdfViewer.title} /></section></div>}
+    {pdfViewer && <div className="pdf-reader-overlay" role="dialog" aria-modal="true" aria-label="Lecteur PDF"><section className="pdf-reader-panel"><header className="pdf-reader-header"><div><strong>{pdfViewer.title}</strong><small>Lecteur PDF optimisé · chargement page par page</small></div><button type="button" className="theme-button" onClick={() => setPdfViewer(null)}>Fermer</button></header><PdfReader source={pdfViewer.url} token={pdfViewer.token} remote={pdfViewer.remote} title={pdfViewer.title} /></section></div>}
   </main>;
 }
