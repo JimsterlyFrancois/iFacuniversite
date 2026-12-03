@@ -52,3 +52,9 @@ npm run build
 ```
 
 Les paiements en ligne et la synchronisation hors ligne complète restent des évolutions distinctes. Toute modification de schéma ou de connexion doit d’abord être validée sur une branche Neon d’aperçu avant de toucher à la production.
+
+## Applications de bureau et Chromebook
+
+- **Windows :** le workflow GitHub Actions produit un installateur `.exe` et une version portable `.exe`. Ces versions ouvrent le service iFac hébergé et nécessitent une connexion Internet.
+- **Chromebook :** ouvrir le site iFac dans Chrome, puis utiliser l'icône **Installer** dans la barre d'adresse ou le menu Chrome > **Installer iFac Université**. L'application installée conserve une coquille hors ligne légère ; les comptes, données et documents nécessitent une connexion pour la synchronisation.
+- **Android et iOS :** les chaînes natives existantes restent séparées et ne sont pas remplacées par ces versions.

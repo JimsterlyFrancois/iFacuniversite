@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { initializeOtaUpdates } from "./otaUpdates.js";
+import { startRealtimeSync } from "./realtimeSync.js";
 import { request } from "./apiRequest.js";
 import StudentShell from "./StudentShell.jsx";
 import ProfessorShell from "./ProfessorShell.jsx";
@@ -19,6 +20,44 @@ export default function App() {
   const [token, setToken] = useState("");
   const [savedEmail, setSavedEmail] = useState("");
   const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    if (!token || !import.meta.env.VITE_NEON_REALTIME_URL) return undefined;
+    let cancelled = false;
+    let stop = () => {};
+    startRealtimeSync(token).then(cleanup => {
+      if (cancelled) cleanup();
+      else stop = cleanup;
+    }).catch(() => {
+      // The cached workspace remains available when realtime is unreachable.
+    });
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let inFlight = false;
+    const refreshUser = async () => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const result = await request("/auth/me", { token });
+        setUser(result.user);
+        if (isNativeApp()) {
+          await saveNativeSession(token, result.user?.email || savedEmail, result.user).catch(() => {});
+        }
+      } catch {
+        // A failed background refresh never closes a valid local session.
+      } finally {
+        inFlight = false;
+      }
+    };
+    window.addEventListener("ifac:realtime-change", refreshUser);
+    return () => window.removeEventListener("ifac:realtime-change", refreshUser);
+  }, [token, savedEmail]);
   const [theme, setTheme] = useState(() => {
     try { const saved = window.localStorage.getItem("ifac_theme"); return ["light", "dark", "christmas"].includes(saved) ? saved : "light"; }
     catch { return "light"; }

@@ -1,8 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { LiveUpdate } from "@capawesome/capacitor-live-update";
-import { getOtaRetryDelay, validateOtaManifest } from "./otaManifest.js";
+import { getOtaManifestUrl, getOtaRetryDelay, validateOtaManifest } from "./otaManifest.js";
 
-const MANIFEST_URL = "https://i-facuniversite.vercel.app/ota/latest.json";
 const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 const MANIFEST_TIMEOUT_MS = 15000;
 
@@ -13,7 +12,7 @@ let consecutiveFailures = 0;
 let retryTimer = null;
 
 function isSupportedNativeApp() {
-  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+  return Capacitor.isNativePlatform() && ["android", "ios"].includes(Capacitor.getPlatform());
 }
 
 function isAppVisible() {
@@ -58,9 +57,13 @@ async function checkForUpdate(force = false) {
   updateCheckPromise = (async () => {
     try {
       // The plugin must acknowledge the running bundle before an update can be staged.
-      await markCurrentBundleReady();
+      const readyResult = await markCurrentBundleReady();
+      if (!readyResult) throw new Error("ota_current_bundle_not_ready");
 
-      const url = new URL(MANIFEST_URL);
+      const platform = Capacitor.getPlatform();
+      const manifestUrl = getOtaManifestUrl(platform);
+      if (!manifestUrl) throw new Error("ota_platform_not_supported");
+      const url = new URL(manifestUrl);
       url.searchParams.set("_", String(Date.now()));
 
       const controller = new AbortController();
@@ -79,7 +82,7 @@ async function checkForUpdate(force = false) {
 
       if (!response.ok) throw new Error(`ota_manifest_http_${response.status}`);
 
-      const manifest = validateOtaManifest(await response.json());
+      const manifest = validateOtaManifest(await response.json(), platform);
       if (!manifest) throw new Error("ota_manifest_invalid");
 
       const [current, next] = await Promise.all([

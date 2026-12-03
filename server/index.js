@@ -14,6 +14,7 @@ import { requireGeneralAdmin } from "./lib/roleAuthorization.js";
 import { listRegistrableUniversities, listActiveRoleUniversities, listProfessorUniversities, findActiveAcademicProfile } from "./lib/registrationCatalog.js";
 import { resolveAuthUserId } from "./lib/authIdentity.js";
 import multer from "multer";
+import { createRealtime, rawSql } from "@neon/realtime/server";
 import { createClassDocumentsRouter } from "./routes/classDocuments.routes.js";
 import { createProfessorsRouter } from "./routes/professors.routes.js";
 import { createRoleRegistrationRouter } from "./routes/roleRegistration.routes.js";
@@ -27,6 +28,9 @@ import { parseSingleByteRange } from "./lib/httpRange.js";
 import { mkdir } from "node:fs/promises";
 
 const { Pool } = pg;
+const realtime = process.env.NEON_REALTIME_SECRET
+  ? createRealtime({ secret: process.env.NEON_REALTIME_SECRET, db: "neondb" })
+  : null;
 const app = express();
 const port = Number(process.env.PORT) || 3434;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -420,6 +424,19 @@ async function requireAuth(req, res, next) {
   }
 }
 const requireAdmin = requireGeneralAdmin;
+
+app.post("/api/v1/sync/live", requireAuth, async (_req, res) => {
+  if (!realtime) return res.status(503).json({ error: "realtime_sync_not_configured" });
+  try {
+    const query = rawSql("SELECT table_name, version FROM public.sync_state ORDER BY table_name");
+    const sealedQuery = await realtime.seal({ query });
+    res.set("Cache-Control", "private, no-store");
+    return res.json(sealedQuery);
+  } catch (error) {
+    console.error("Préparation de la synchronisation en direct échouée:", error?.message);
+    return res.status(503).json({ error: "realtime_sync_unavailable" });
+  }
+});
 
 app.use("/api/v1", createClassDocumentsRouter({
   pool, requireAuth, requireAdmin, storePrivateObject, readPrivateObject, readPrivateObjectRange, deletePrivateObject

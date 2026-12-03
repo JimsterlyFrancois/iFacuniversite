@@ -8,7 +8,8 @@ const OUTPUT_DIR = path.resolve("dist");
 const OTA_DIR = path.join(OUTPUT_DIR, "ota");
 const BUNDLES_DIR = path.join(OTA_DIR, "bundles");
 const PUBLIC_ORIGIN = "https://i-facuniversite.vercel.app";
-const NATIVE_COMPATIBILITY = "ifac-android-live-update-v1";
+const ANDROID_NATIVE_COMPATIBILITY = "ifac-android-live-update-v1";
+const IOS_NATIVE_COMPATIBILITY = "ifac-ios-live-update-v1";
 
 const crcTable = new Uint32Array(256);
 for (let n = 0; n < 256; n += 1) {
@@ -153,18 +154,27 @@ async function buildProductionOtaBundle() {
   await mkdir(BUNDLES_DIR, { recursive: true });
   await writeFile(path.join(BUNDLES_DIR, bundleId + ".zip"), archive, { mode: 0o644 });
 
-  const manifest = {
+  const sharedManifest = {
     schemaVersion: 1,
-    platform: "android",
-    nativeCompatibility: NATIVE_COMPATIBILITY,
     bundleId,
     createdAt: new Date().toISOString(),
     url: PUBLIC_ORIGIN + "/ota/bundles/" + bundleId + ".zip",
     checksum,
     signature
   };
-  await writeFile(path.join(OTA_DIR, "latest.json"), JSON.stringify(manifest, null, 2) + "\n", { mode: 0o644 });
-  console.info("[iFac OTA] Bundle de production signé et publié :", bundleId);
+  const androidManifest = {
+    ...sharedManifest,
+    platform: "android",
+    nativeCompatibility: ANDROID_NATIVE_COMPATIBILITY
+  };
+  const iosManifest = {
+    ...sharedManifest,
+    platform: "ios",
+    nativeCompatibility: IOS_NATIVE_COMPATIBILITY
+  };
+  await writeFile(path.join(OTA_DIR, "latest.json"), JSON.stringify(androidManifest, null, 2) + "\n", { mode: 0o644 });
+  await writeFile(path.join(OTA_DIR, "ios-latest.json"), JSON.stringify(iosManifest, null, 2) + "\n", { mode: 0o644 });
+  console.info("[iFac OTA] Bundles Android et iOS signés et publiés :", bundleId);
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

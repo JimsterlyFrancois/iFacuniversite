@@ -2,15 +2,25 @@
 
 ## Principe
 
-iFac utilise `@capawesome/capacitor-live-update` pour recevoir à distance les mises à jour de l'interface Android. Les bundles sont générés lors du build Vercel de production et servis depuis le domaine public iFac. Aucun compte Capawesome Cloud n'est nécessaire.
+iFac utilise `@capawesome/capacitor-live-update` pour distribuer les mises à jour compatibles de l'interface Android et iOS, sans réinstaller l'application native. Les bundles sont générés lors du build Vercel de production et servis depuis le domaine public iFac.
 
-Au lancement, l'application confirme le bon démarrage du bundle courant, vérifie le manifeste de production, contrôle la compatibilité native, puis télécharge en arrière-plan un bundle ZIP signé. Le bundle est programmé pour le prochain lancement : l'application n'est pas rechargée au milieu d'une session.
+Au lancement, chaque application native confirme le bon démarrage du bundle courant, vérifie le manifeste correspondant à sa plateforme, contrôle la compatibilité native, puis télécharge en arrière-plan un bundle ZIP signé. Le bundle est programmé pour le prochain lancement complet : aucune page n'est rechargée au milieu d'une session.
+
+- Android conserve son manifeste historique `/ota/latest.json` et son identifiant de compatibilité existant.
+- iOS utilise `/ota/ios-latest.json` et un identifiant de compatibilité distinct.
+- Les deux manifestes pointent vers le même bundle signé, dont le SHA-256 et la signature RSA sont vérifiés au téléchargement.
+
+## Chromebook et Windows
+
+- **Chromebook (PWA) :** Chrome vérifie le service worker à l'ouverture, au retour au premier plan et au rétablissement du réseau. Les nouveaux fichiers web sont téléchargés en arrière-plan et utilisés lors de la prochaine ouverture/actualisation de l'application.
+- **Windows (Electron) :** l'application ouvre le service iFac hébergé. Les mises à jour du site sont donc disponibles au prochain démarrage ou rechargement de l'application. Une modification du conteneur Electron lui-même nécessite une nouvelle version installateur.
+- Ces mécanismes mettent à jour la couche web. Ils ne mettent pas à jour le code natif ou le conteneur de bureau.
 
 ## Première installation OTA
 
-L'APK actuellement installé ne contient pas encore le plugin natif. Une mise à jour Android initiale est donc indispensable pour installer le composant OTA. Après cette première mise à jour, les modifications compatibles de l'interface (HTML, CSS, JavaScript et ressources web) peuvent être distribuées sans réinstallation de l'APK.
+Un APK ou une application iOS déjà installé ne peut recevoir l'OTA qu'après avoir été construit avec le plugin natif Live Update et la configuration de clé publique. Une mise à jour native initiale est donc nécessaire pour les installations antérieures qui ne contiennent pas ce plugin. Après cette première mise à jour, les modifications compatibles de l'interface (HTML, CSS, JavaScript et ressources web) peuvent être distribuées sans réinstallation.
 
-## Sécurité
+## Sécurité et retour arrière
 
 - Le SHA-256 du ZIP est vérifié au téléchargement.
 - La signature RSA du bundle est validée par la clé publique intégrée à `capacitor.config.json`.
@@ -20,10 +30,10 @@ L'APK actuellement installé ne contient pas encore le plugin natif. Une mise à
 
 ## Limites
 
-OTA ne peut pas ajouter ou mettre à jour des plugins Capacitor, modifier le code Android natif, les permissions, le manifeste Android ou la configuration de signature. Ces changements exigent toujours un nouvel APK/AAB.
+OTA ne peut pas ajouter ou mettre à jour des plugins Capacitor, modifier le code Android/iOS natif, les permissions, les manifestes natifs ou la configuration de signature. Ces changements exigent toujours une nouvelle version native.
 
-La constante `NATIVE_COMPATIBILITY` doit être modifiée dans `client/src/otaUpdates.js` et `scripts/build-ota-release.mjs` lorsqu'un changement natif rend les anciens bundles incompatibles. Le même identifiant doit être utilisé des deux côtés.
+La constante de compatibilité doit être modifiée lorsqu'un changement natif rend les anciens bundles incompatibles. Les identifiants Android et iOS sont volontairement séparés pour empêcher qu'un bundle destiné à une plateforme soit envoyé à l'autre.
 
 ## Publication
 
-Le build Vercel de production exécute `scripts/build-ota-release.mjs` après Vite. Les déploiements Preview ne publient jamais de manifeste OTA. Les appareils Android vérifient les mises à jour au lancement et à la reprise de l'application, au maximum une fois toutes les 15 minutes.
+Le build Vercel de production exécute `scripts/build-ota-release.mjs` après Vite. Les déploiements Preview ne publient jamais de manifeste OTA. Les applications Android et iOS vérifient les mises à jour au lancement et à la reprise, avec temporisation et nouvelles tentatives en cas de réseau indisponible.
