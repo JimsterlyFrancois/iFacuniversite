@@ -396,6 +396,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   useEffect(() => {
     let timer;
     let pending = false;
+    let inFlight = false;
     const isEditing = () => {
       const activeElement = document.activeElement;
       return Boolean(activeElement && (
@@ -406,12 +407,18 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
     };
     const refresh = () => {
       if (document.visibilityState === "hidden") return;
-      if (isEditing()) {
+      if (isEditing() || inFlight) {
         pending = true;
         return;
       }
       pending = false;
-      void load();
+      inFlight = true;
+      void load().finally(() => {
+        inFlight = false;
+        if (pending && !isEditing() && document.visibilityState !== "hidden") {
+          timer = window.setTimeout(refresh, 350);
+        }
+      });
     };
     const onRealtimeChange = () => {
       window.clearTimeout(timer);
