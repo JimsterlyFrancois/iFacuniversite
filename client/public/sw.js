@@ -1,4 +1,4 @@
-const CACHE_NAME = "ifac-shell-v1";
+const CACHE_NAME = "ifac-shell-v2";
 const APP_SHELL = ["/", "/ifac-logo.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
