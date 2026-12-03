@@ -37,7 +37,8 @@
     "@aparajita/capacitor-secure-storage": "^8.0.1",
     "@capacitor/filesystem": "^8.0.0",
     "@capawesome/capacitor-live-update": "^8.10.0",
-    "pdfjs-dist": "^4.10.38"
+    "pdfjs-dist": "^4.10.38",
+    "@neon/realtime": "^0.2.2"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^5.0.0",
