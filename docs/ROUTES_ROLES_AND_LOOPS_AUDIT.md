@@ -35,9 +35,10 @@ Boucles repérées et conservées car elles sont bornées ou nécessaires :
 - tentatives API : maximum 2 pour les lectures GET/HEAD ; aucune répétition automatique des écritures ;
 - synchronisation des notes privées : traitement séquentiel d'une copie de la file locale ; la création utilise un `clientId` idempotent ;
 - téléversement Tus des images : progression de l'offset par blocs de 6 Mio jusqu'à la taille du fichier ;
-- actualisation et reconnexion : minuteries annulables à la fermeture du composant ou de la session, avec limitation sur les connexions lentes.
+- actualisation : minuterie périodique de cinq minutes, suspendue sur les connexions 2G/économiseur de données et annulée à la fermeture du composant ;
+- reconnexion temps réel : minuterie annulable à la fermeture de la session, mais les échecs répétés en ligne peuvent provoquer une nouvelle tentative toutes les cinq secondes sans plafond ni backoff exponentiel. Cette boucle est utile pour rétablir le direct, mais doit être optimisée pour les réseaux faibles.
 
-Ces boucles ne doivent pas être supprimées. Elles assurent la reprise réseau, l'envoi par blocs ou la synchronisation hors connexion.
+Ces boucles ne doivent pas être supprimées. Elles assurent la reprise réseau, l'envoi par blocs ou la synchronisation hors connexion. La reconnexion temps réel à intervalle fixe est conservée pour l'instant et inscrite dans les actions en attente.
 
 ## Répétitions de logique à traiter ultérieurement
 
