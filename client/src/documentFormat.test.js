@@ -67,7 +67,7 @@ test("v2 rejects a wrong key, a corrupted chunk, and a corrupted header", async 
 
   const badHeader = encrypted.slice();
   badHeader[11] = 0;
-  await assert.rejects(() => getChunkedDocumentInfo(badHeader), /chunk_size_invalid/);
+  assert.throws(() => getChunkedDocumentInfo(badHeader), /chunk_size_invalid/);
 });
 
 test("v2 rejects truncated, overlong, and invalid chunk requests", async () => {
@@ -75,7 +75,7 @@ test("v2 rejects truncated, overlong, and invalid chunk requests", async () => {
   const key = await importKey(createDocumentKey());
   const encrypted = await encryptDocumentChunked(source, key, { chunkSize: 16 * 1024 });
   await assert.rejects(() => decryptDocument(encrypted.slice(0, -1), key), /payload_length_invalid/);
-  await assert.rejects(() => getChunkedDocumentInfo(new Uint8Array([...encrypted, 0])), /payload_length_invalid/);
+  assert.throws(() => getChunkedDocumentInfo(new Uint8Array([...encrypted, 0])), /payload_length_invalid/);
   await assert.rejects(() => decryptDocumentChunk(encrypted, 8, key), /chunk_index_invalid/);
 });
 
