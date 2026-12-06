@@ -58,3 +58,25 @@ test("unrecognized role assignments are not mapped to a privileged portal", () =
   assert.deepEqual(roles, ["student"]);
   assert.equal(getWorkspacePortal("platform_owner"), null);
 });
+
+
+test("multi-role accounts retain every distinct authorized workspace without duplicating roles", () => {
+  const user = {
+    role: "professor",
+    baseRole: "student",
+    workspaces: [
+      { role: "university_admin", universityId: 10 },
+      { role: "faculty_manager", universityId: 10, facultyId: 4 },
+      { role: "professor", universityId: 10, courseId: 21 },
+      { role: "professor", universityId: 12, courseId: 45 }
+    ]
+  };
+  const roles = getAvailableWorkspaceRoles(user);
+  assert.deepEqual(roles, ["university_admin", "faculty_manager", "professor", "student"]);
+  assert.equal(resolveActiveWorkspaceRole(roles, "faculty_manager", user.role), "faculty_manager");
+  assert.equal(resolveActiveWorkspaceRole(roles, "student", user.role), "student");
+  assert.equal(getWorkspacePortal("university_admin"), "university-admin");
+  assert.equal(getWorkspacePortal("faculty_manager"), "faculty-manager");
+  assert.equal(getWorkspacePortal("professor"), "professor");
+  assert.equal(getWorkspacePortal("student"), "student");
+});
