@@ -12,6 +12,7 @@ import PlatformAnnouncementFeed from "./PlatformAnnouncementFeed.jsx";
 import AcademicCourseRequestFields from "./AcademicCourseRequestFields.jsx";
 import { readCatalogCache, writeCatalogCache } from "./catalogCache.js";
 import { isNativeApp, getNativeSession, getNativeSessionUser, getNativeSavedEmail, saveNativeSession, clearNativeSession } from "./nativeStorage.js";
+import { getAvailableWorkspaceRoles, getWorkspacePortal, resolveActiveWorkspaceRole } from "./workspaceRouting.js";
 
 function Field({ label, children }) { return <label className="field"><span>{label}</span>{children}</label>; }
 
@@ -295,10 +296,8 @@ export default function App() {
 
   useEffect(() => {
     if (!user) { setWorkspaceRole(""); return; }
-    const rawRoles = [...new Set([...(user.workspaces || []).map(item => item.role), ...(user.baseRole === "applicant" ? [] : [user.baseRole])].filter(Boolean))];
-    const roles = rawRoles.filter(role => !(role === "admin" && rawRoles.includes("admin_general")));
-    const preferred = user.role === "admin" && roles.includes("admin_general") ? "admin_general" : user.role;
-    setWorkspaceRole(roles.includes(preferred) ? preferred : (roles[0] || preferred));
+    const roles = getAvailableWorkspaceRoles(user);
+    setWorkspaceRole(resolveActiveWorkspaceRole(roles, "", user.role) || "");
   }, [user]);
 
   function updateProfessorApplication(id, value) {
@@ -428,16 +427,19 @@ export default function App() {
   if (!authReady) return <main className="identity-splash"><div className="identity-splash-content"><img src="/ifac-logo.svg" alt="Emblème iFac Université" className="identity-splash-logo" /><p className="identity-splash-caption">Ouverture de votre espace…</p></div></main>;
 
   if (token && user) {
-    const rawRoles = [...new Set([...(user.workspaces || []).map(item => item.role), ...(user.baseRole === "applicant" ? [] : [user.baseRole])].filter(Boolean))];
-    if (user.baseRole === "applicant" && rawRoles.length === 0) {
+    const roles = getAvailableWorkspaceRoles(user);
+    if (user.baseRole === "applicant" && roles.length === 0) {
       const applications = user.roleApplications || [];
       const hasPendingApplications = applications.some(item => item.status === "pending");
       const hasBlockedApplications = applications.some(item => item.status === "blocked");
       const roleLabels = { professor: "Professeur", university_admin: "Responsable d’université", faculty_manager: "Responsable de faculté", program_manager: "Responsable de programme" };
       return <main className="identity-splash"><div className="identity-splash-content"><img src="/ifac-logo.svg" alt="Emblème iFac Université" className="identity-splash-logo" /><p className="identity-splash-kicker">VÉRIFICATION UNIVERSITAIRE</p><h1>{hasPendingApplications ? <>Demande <span>en cours</span></> : hasBlockedApplications ? <>Accès <span>suspendu</span></> : <>Demande <span>terminée</span></>}</h1><p className="identity-splash-caption">{hasPendingApplications ? "Votre compte est créé. L’accès à votre espace sera ouvert après validation de votre demande par l’autorité compétente." : hasBlockedApplications ? "Votre affectation est conservée, mais l’université ou le périmètre académique associé est désactivé. Contactez l’administration compétente pour rétablir l’accès." : "Votre demande a été refusée ou votre accès a été retiré. Contactez l’administration de votre université pour demander une révision."}</p><div style={{maxWidth:440,margin:"20px auto",padding:16,border:"1px solid #5b4a16",borderRadius:10,textAlign:"left",background:"#181818"}}>{applications.length ? applications.map(item => <p key={item.assignmentId} style={{margin:"8px 0",fontSize:12,color:"#f1f1f1"}}><strong>{roleLabels[item.role] || item.role}</strong> — {item.status === "pending" ? "En attente de validation" : item.status === "blocked" ? "Accès suspendu : établissement ou parcours inactif" : "Demande refusée ou accès retiré"}<br/><span style={{color:"#b9b9b9"}}>{[item.courseName,item.universityName,item.facultyName,item.optionName,item.studyLevelLabel].filter(Boolean).join(" · ")}</span></p>) : <p style={{fontSize:12,color:"#ddd"}}>Aucune demande en attente n’est associée à ce compte. Contactez l’administration iFac.</p>}</div><button className="submit-button" type="button" disabled={busy} onClick={refreshRoleStatus}>{busy ? "Actualisation…" : "Actualiser mon statut"}</button><button className="submit-button" type="button" onClick={logout}>Retour à la connexion</button>{feedback && <p className="form-feedback" role="status">{feedback}</p>}</div></main>;
     }
-    const roles = rawRoles.filter(role => !(role === "admin" && rawRoles.includes("admin_general")));
-    const activeRole = roles.includes(workspaceRole) ? workspaceRole : user.role;
+    const activeRole = resolveActiveWorkspaceRole(roles, workspaceRole, user.role);
+    const activePortal = getWorkspacePortal(activeRole);
+    if (!activeRole || !activePortal) {
+      return <main className="identity-splash"><div className="identity-splash-content"><img src="/ifac-logo.svg" alt="Emblème iFac Université" className="identity-splash-logo" /><h1>Espace non attribué</h1><p className="identity-splash-caption">Aucun espace actif ne correspond aux autorisations de ce compte. L’accès aux autres espaces est bloqué. Contactez l’administration compétente.</p><button className="submit-button" type="button" onClick={logout}>Retour à la connexion</button></div></main>;
+    }
     const workspaceUser = { ...user, role: activeRole };
     const studentAdminUser = { ...user, role: user.baseRole === "admin" ? "admin" : (user.baseRole || activeRole) };
     const labels = {
@@ -447,15 +449,15 @@ export default function App() {
       student: "Étudiant", delegate: "Délégué"
     };
     let workspace;
-    if (activeRole === "admin" || activeRole === "admin_general") {
+    if (activePortal === "general-admin") {
       workspace = adminView === "general"
         ? <GeneralAdminShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} onOpenAcademicAdmin={user.baseRole === "admin" ? () => setAdminView("academic") : undefined} />
         : <StudentShell theme={theme} onToggleTheme={toggleTheme} onSelectDisplayTheme={selectDisplayTheme} token={token} user={studentAdminUser} onLogout={logout} request={request} onOpenGeneralAdmin={() => setAdminView("general")} />;
-    } else if (activeRole === "university_admin") workspace = <UniversityAdminShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
-    else if (activeRole === "faculty_manager") workspace = <FacultyManagerShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
-    else if (activeRole === "program_manager") workspace = <ProgramManagerShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
-    else if (activeRole === "professor") workspace = <ProfessorShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
-    else workspace = <StudentShell theme={theme} onToggleTheme={toggleTheme} onSelectDisplayTheme={selectDisplayTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
+    } else if (activePortal === "university-admin") workspace = <UniversityAdminShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
+    else if (activePortal === "faculty-manager") workspace = <FacultyManagerShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
+    else if (activePortal === "program-manager") workspace = <ProgramManagerShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
+    else if (activePortal === "professor") workspace = <ProfessorShell theme={theme} onToggleTheme={toggleTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
+    else if (activePortal === "student") workspace = <StudentShell theme={theme} onToggleTheme={toggleTheme} onSelectDisplayTheme={selectDisplayTheme} token={token} user={workspaceUser} onLogout={logout} request={request} />;
     return <div className="ifac-workspace-root">
       {roles.length > 1 && <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:10,padding:"8px 16px",background:"#171717",color:"#fff",fontSize:12}}>
         <label htmlFor="ifac-workspace-select">Changer d’espace</label>
