@@ -135,7 +135,7 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
   await Filesystem.writeFile({
     path,
     data: toBase64(encryptedBytes),
-    directory: Directory.Cache,
+    directory: Directory.Data,
     recursive: true
   });
   const index = await readIndex();
@@ -166,13 +166,13 @@ export async function getCachedNativeDocument(id, kind = "class") {
   if (!entry) return null;
   try {
     let storedBytes;
-    let sourceDirectory = Directory.Cache;
+    let sourceDirectory = Directory.Data;
     try {
-      storedBytes = await readStoredFile(entry.path, Directory.Cache);
-    } catch {
-      // Compatibility: read files saved by an earlier test build in Data.
-      sourceDirectory = Directory.Data;
       storedBytes = await readStoredFile(entry.path, Directory.Data);
+    } catch {
+      // Compatibility: recover documents saved by the temporary-cache test build.
+      sourceDirectory = Directory.Cache;
+      storedBytes = await readStoredFile(entry.path, Directory.Cache);
     }
 
     let documentBytes;
@@ -180,20 +180,20 @@ export async function getCachedNativeDocument(id, kind = "class") {
     if (entry.formatVersion === 1 && entry.format === "ifac-3wpng4") {
       documentBytes = await decryptDocument(storedBytes, await getDocumentVaultKey());
     } else {
-      // Existing PDF downloads remain readable and are encrypted in place on
-      // first access. The original PDF is removed only after the new copy is saved.
+      // Existing PDF downloads remain readable and are encrypted in the private app folder
+      // on first access. The original is removed only after the protected copy is saved.
       documentBytes = storedBytes;
       const encryptedBytes = await encryptDocument(documentBytes, await getDocumentVaultKey());
       const encryptedPath = `documents/${key}.doc.3wpng4`;
       await Filesystem.writeFile({
         path: encryptedPath,
         data: toBase64(encryptedBytes),
-        directory: Directory.Cache,
+        directory: Directory.Data,
         recursive: true
       });
-      if (entry.path !== encryptedPath || sourceDirectory !== Directory.Cache) {
+      if (entry.path !== encryptedPath || sourceDirectory !== Directory.Data) {
         await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
-        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Cache ? Directory.Data : Directory.Cache }).catch(() => {});
+        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
       }
       updatedEntry = {
         ...entry,
@@ -227,11 +227,11 @@ export async function listCachedNativeDocuments() {
     if (Number(entry.sizeBytes) > 0) return entry;
     let sizeBytes = 0;
     try {
-      const stat = await Filesystem.stat({ path: entry.path, directory: Directory.Cache });
+      const stat = await Filesystem.stat({ path: entry.path, directory: Directory.Data });
       sizeBytes = Number(stat.size) || 0;
     } catch {
       try {
-        const stat = await Filesystem.stat({ path: entry.path, directory: Directory.Data });
+        const stat = await Filesystem.stat({ path: entry.path, directory: Directory.Cache });
         sizeBytes = Number(stat.size) || 0;
       } catch {}
     }
@@ -247,8 +247,8 @@ export async function deleteCachedNativeDocument(id, kind = "class") {
   if (!entry) return false;
   // Remove only this document's app-private copies. Session data and notes
   // remain untouched.
-  await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
   await Filesystem.deleteFile({ path: entry.path, directory: Directory.Data }).catch(() => {});
+  await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
   delete index[key];
   await SecureStorage.set(INDEX_KEY, index);
   return true;
