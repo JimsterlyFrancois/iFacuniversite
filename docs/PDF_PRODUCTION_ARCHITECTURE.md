@@ -2,7 +2,7 @@
 
 ## Statut
 
-Dossier de conception initial. Cette branche ne modifie ni les formats de documents existants, ni les migrations de données, ni les APK/OTA distribués. Aucune fusion dans `main` n'est autorisée avant validation des tests et des builds natifs.
+Dossier de conception et première implémentation isolée. Le format v2 AES-GCM par blocs et ses tests unitaires ont été ajoutés dans `client/src/documentFormat.js` et `client/src/documentFormat.test.js`. Le format v1 reste pris en charge. Le nouveau format n'est pas encore branché au stockage natif : aucun document existant n'a été converti et aucune migration automatique n'est activée. Les APK/OTA distribués et `main` restent inchangés. Les tests n'ont pas encore été exécutés dans un runner ; aucune fusion n'est autorisée avant leur exécution et les builds natifs.
 
 ## État technique constaté
 
@@ -23,7 +23,7 @@ Dossier de conception initial. Cette branche ne modifie ni les formats de docume
 - Garder les documents dans le conteneur privé de l'application iOS/Android (Application Support ou Documents selon la politique de sauvegarde).
 - Désactiver l'exposition aux partages de fichiers et exclure les caches reconstruisibles des sauvegardes lorsque la politique produit le permet.
 - Conserver les clés maîtresses dans Keychain (iOS) et Android Keystore via le plugin natif ; ne jamais écrire de clé en clair dans le système de fichiers.
-- Introduire un format v2 versionné avec chiffrement authentifié par blocs. Chaque bloc doit avoir un nonce unique, un index authentifié comme AAD, une taille bornée et une authentification vérifiée avant remise au lecteur.
+- Format v2 ajouté : AES-GCM par blocs indépendants, nonce aléatoire par bloc, index et métadonnées authentifiés comme AAD, taille configurable bornée de 16 Kio à 1 Mio (256 Kio par défaut). `decryptDocumentChunk` permet de déchiffrer un bloc indépendamment ; `decryptDocument` conserve une API de lecture complète compatible v1/v2. Cette première API reçoit encore le fichier complet en mémoire : le streaming disque/réseau de bout en bout reste à réaliser.
 - Lire les anciens fichiers v1 sans les réécrire automatiquement. Migrer uniquement après vérification de la clé, écriture atomique de la version v2 et vérification du fichier final.
 - Ne jamais supprimer l'original v1 avant vérification complète de la copie v2.
 
