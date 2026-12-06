@@ -66,7 +66,7 @@ test("v2 rejects a wrong key, a corrupted chunk, and a corrupted header", async 
   await assert.rejects(() => decryptDocumentChunk(corrupted, 1, key), /authentication_failed/);
 
   const badHeader = encrypted.slice();
-  badHeader[9] = 0;
+  badHeader[11] = 0;
   await assert.rejects(() => getChunkedDocumentInfo(badHeader), /chunk_size_invalid/);
 });
 
