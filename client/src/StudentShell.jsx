@@ -597,7 +597,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       const blob = await response.blob();
       await cacheNativeDocument(id, name || `document-${id}.pdf`, blob);
       setCachedDocuments(await listCachedNativeDocuments());
-      setFeedback("Document enregistré dans le cache de l’application. Il reste consultable hors connexion.");
+      setFeedback("Document enregistré dans Mes fichiers iFac. Il reste consultable hors connexion.");
     } catch (error) { setFeedback(error.message); }
   }
   async function deleteNote(id) {
@@ -812,7 +812,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       const blob = await response.blob();
       await cacheNativeDocument(id, title || `document-${id}`, blob, "library");
       setCachedDocuments(await listCachedNativeDocuments());
-      setFeedback("Document enregistré dans le cache de l’application. Il reste consultable hors connexion.");
+      setFeedback("Document enregistré dans Mes fichiers iFac. Il reste consultable hors connexion.");
     } catch (e) { setFeedback(e.message); }
   }
 
