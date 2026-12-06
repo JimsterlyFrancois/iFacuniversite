@@ -179,6 +179,17 @@ export async function getCachedNativeDocument(id, kind = "class") {
     let updatedEntry = { ...entry };
     if (entry.formatVersion === 1 && entry.format === "ifac-3wpng4") {
       documentBytes = await decryptDocument(storedBytes, await getDocumentVaultKey());
+      // Move encrypted files left by the earlier cache-only test build into
+      // persistent app-private storage without decrypting or re-encrypting them.
+      if (sourceDirectory === Directory.Cache) {
+        await Filesystem.writeFile({
+          path: entry.path,
+          data: toBase64(storedBytes),
+          directory: Directory.Data,
+          recursive: true
+        });
+        await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
+      }
     } else {
       // Existing PDF downloads remain readable and are encrypted in the private app folder
       // on first access. The original is removed only after the protected copy is saved.
