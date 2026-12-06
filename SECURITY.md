@@ -17,6 +17,13 @@ Include the affected URL or component, impact, reproduction steps, and the minim
 - Do not deploy unreviewed changes directly to production. Run tests and inspect the pull request before merging.
 - Rotate any credential that may have been exposed. Do not paste secrets into chat, issues, commits, or screenshots.
 
-## Current application safeguards
+## Safeguards verified in the current server code
 
-The API applies Helmet security headers and a Content Security Policy, a global API rate limit, a stricter authentication rate limit, and Cache-Control: no-store on versioned API responses. Supabase Storage buckets are private and restricted by file type.
+- Helmet security headers are enabled, but the Helmet Content Security Policy is explicitly disabled with `contentSecurityPolicy: false`. A CSP is therefore **not** an active safeguard in this version.
+- A rate limit is applied to `/api/v1/auth`: 20 requests per 15 minutes per client key. A global API rate limit was **not** found in the audited server entry point.
+- Cache behavior is route-specific. Some sensitive responses set `Cache-Control: private, no-store`, while public university catalog responses are intentionally cached for five minutes. Do not describe all versioned API responses as globally `no-store`.
+- These are code-level observations, not a substitute for a deployed-environment security test. Recheck the deployed configuration before relying on them.
+
+## Security work not yet approved
+
+Do not enable a global Content Security Policy or global rate limit without a separate compatibility review. A CSP must account for the app's authentication, Neon real-time connections, document previews, and required external resources. Rate-limit thresholds must account for shared university networks and low-connectivity users.
