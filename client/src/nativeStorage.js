@@ -98,7 +98,15 @@ function toBase64(buffer) {
 }
 
 async function getDocumentVaultKey() {
-  let encodedKey = await readSecureValue(DOCUMENT_KEY_KEY, null);
+  await ensureNativeStorage();
+  // Do not silently replace a damaged or inaccessible key: doing so would
+  // make previously cached documents permanently unreadable.
+  let encodedKey;
+  try {
+    encodedKey = await SecureStorage.get(DOCUMENT_KEY_KEY);
+  } catch {
+    throw new Error("ifac_document_key_unavailable");
+  }
   if (typeof encodedKey !== "string" || !encodedKey) {
     const rawKey = createDocumentKey();
     encodedKey = toBase64(rawKey);
