@@ -597,7 +597,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       const blob = await response.blob();
       await cacheNativeDocument(id, name || `document-${id}.pdf`, blob);
       setCachedDocuments(await listCachedNativeDocuments());
-      setFeedback("Document enregistré dans le cache de l’application. Il reste consultable hors connexion.");
+      setFeedback("Document enregistré dans Mes fichiers iFac. Il reste consultable hors connexion.");
     } catch (error) { setFeedback(error.message); }
   }
   async function deleteNote(id) {
@@ -812,7 +812,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       const blob = await response.blob();
       await cacheNativeDocument(id, title || `document-${id}`, blob, "library");
       setCachedDocuments(await listCachedNativeDocuments());
-      setFeedback("Document enregistré dans le cache de l’application. Il reste consultable hors connexion.");
+      setFeedback("Document enregistré dans Mes fichiers iFac. Il reste consultable hors connexion.");
     } catch (e) { setFeedback(e.message); }
   }
 
@@ -945,7 +945,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         </div>}
         {active === "class" && user.role === "admin" && <section className="student-card student-data-list"><h2>Gérer les annonces</h2>{adminAnnouncements.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>{item.body}</p><small>{item.has_image ? "Visuel joint" : "Sans visuel"}</small><div className="admin-review-actions"><button className="theme-button" onClick={() => editAnnouncement(item)}>Modifier</button><button className="theme-button" onClick={() => deleteAnnouncement(item.id)}>Supprimer</button></div></article>)}</section>}
         {active === "classDocs" && <>
-          {isNativeApp() && cachedDocuments.length > 0 && <section className="student-card student-data-list"><h2>Documents enregistrés dans l’application</h2><p>Ces fichiers restent accessibles sans connexion Internet.</p>{cachedDocuments.map(doc => <article className="student-data-item" key={`${doc.kind}:${doc.id}`}><strong>{doc.title}</strong><small>Disponible hors connexion · {new Date(doc.cachedAt).toLocaleString()}</small><button className="theme-button" type="button" onClick={async () => { const cached = await getCachedNativeDocument(doc.id, doc.kind); if (cached) setPdfViewer({ url: URL.createObjectURL(cached.blob), title: cached.title }); }}>Ouvrir le document</button></article>)}</section>}
+          {isNativeApp() && cachedDocuments.length > 0 && <section className="student-card student-data-list"><h2>Mes fichiers iFac</h2><p>Documents conservés dans l’espace privé de l’application et lisibles par iFac.</p>{cachedDocuments.map(doc => <article className="student-data-item" key={`${doc.kind}:${doc.id}`}><strong>{doc.title}</strong><small>Disponible hors connexion · {new Date(doc.cachedAt).toLocaleString()}</small><button className="theme-button" type="button" onClick={async () => { const cached = await getCachedNativeDocument(doc.id, doc.kind); if (cached) setPdfViewer({ url: URL.createObjectURL(cached.blob), title: cached.title }); }}>Ouvrir le document</button></article>)}</section>}
           {(user.role === "delegate" || user.role === "professor") && <form className="student-card note-form" onSubmit={uploadClassDocument}>
             <h2>Publier une ressource pédagogique</h2>
             <p>{user.role === "professor" ? "La publication est limitée aux cours qui vous ont été attribués." : "Votre document sera partagé avec les étudiants de votre classe."}</p>
@@ -987,8 +987,8 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         {active === "messages" && groups.length > 0 && <div className="student-card"><label>Groupe <select value={selectedGroup} onChange={e => setSelectedGroup(e.target.value)}>{groups.map(g => <option key={g.id} value={g.id}>{g.faculty_name || "Faculté"}{g.option_name ? " · "+g.option_name : ""}{g.study_level_label ? " · "+g.study_level_label : ""}</option>)}</select></label><div className="student-data-list">{messages.map(m => <article className="student-data-item" key={m.id}><strong>{m.first_name} {m.last_name}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small>{user.role === "admin" && <div className="admin-review-actions"><button className="theme-button" onClick={() => editGroupMessage(m)}>Modifier</button><button className="theme-button" onClick={() => deleteGroupMessage(m.id)}>Supprimer</button></div>}</article>)}</div><form onSubmit={sendMessage}><textarea value={messageBody} onChange={e => setMessageBody(e.target.value)} placeholder="Votre message…" maxLength="5000" required /><button className="theme-button">Envoyer</button></form></div>}
         {busy && <p role="status">Chargement…</p>}{feedback && <p className="form-feedback" role="status">{feedback}</p>}
         {active === "home" && isNativeApp() && cachedDocuments.length > 0 && <section className="student-card student-offline-downloads">
-          <h2>Téléchargements disponibles hors connexion</h2>
-          <p className="profile-helper">Espace utilisé : {(cachedDocuments.reduce((total, file) => total + Number(file.sizeBytes || 0), 0) / (1024 * 1024)).toFixed(1)} Mo · {cachedDocuments.length} fichier(s). Les PDF restent séparés pour être ouverts directement, sans décompression à chaque lecture.</p>
+          <h2>Mes fichiers iFac</h2>
+          <p className="profile-helper">Espace utilisé : {(cachedDocuments.reduce((total, file) => total + Number(file.sizeBytes || 0), 0) / (1024 * 1024)).toFixed(1)} Mo · {cachedDocuments.length} fichier(s). Les originaux chiffrés restent dans l’espace privé d’iFac ; ils ne sont pas ajoutés au paquet d’installation et aucun bouton de partage ou d’export n’est proposé.</p>
           {cachedDocuments.map(file => <article className="student-data-item" key={`${file.kind}-${file.id}`}>
             <div className="document-item-content"><strong>{file.title}</strong><small>Enregistré sur cet appareil · PDF · {(Number(file.sizeBytes || 0) / 1024).toFixed(0)} Ko</small></div>
             <div className="admin-review-actions">

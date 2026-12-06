@@ -1,11 +1,13 @@
 import { Capacitor } from "@capacitor/core";
 import { SecureStorage } from "@aparajita/capacitor-secure-storage";
 import { Directory, Filesystem } from "@capacitor/filesystem";
+import { createDocumentKey, encryptDocument, decryptDocument } from "./documentFormat.js";
 
 const native = Capacitor.isNativePlatform();
 const PREFIX = "ifac-universite";
 const INDEX_KEY = "offline_documents_index";
 const SESSION_USER_KEY = "session_user";
+const DOCUMENT_KEY_KEY = "document_vault_key_v1";
 let initialized;
 
 async function ensureNativeStorage() {
@@ -86,7 +88,7 @@ function safeDocumentKey(id) {
 }
 
 function toBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let binary = "";
   const chunkSize = 0x8000;
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
@@ -95,13 +97,44 @@ function toBase64(buffer) {
   return btoa(binary);
 }
 
+async function getDocumentVaultKey() {
+  await ensureNativeStorage();
+  // Do not silently replace a damaged or inaccessible key: doing so would
+  // make previously cached documents permanently unreadable.
+  let encodedKey;
+  try {
+    encodedKey = await SecureStorage.get(DOCUMENT_KEY_KEY);
+  } catch {
+    throw new Error("ifac_document_key_unavailable");
+  }
+  if (typeof encodedKey !== "string" || !encodedKey) {
+    const rawKey = createDocumentKey();
+    encodedKey = toBase64(rawKey);
+    await SecureStorage.set(DOCUMENT_KEY_KEY, encodedKey);
+  }
+  const binary = atob(encodedKey);
+  const rawKey = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) rawKey[i] = binary.charCodeAt(i);
+  return crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function readStoredFile(path, directory) {
+  const result = await Filesystem.readFile({ path, directory });
+  const binary = atob(result.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 export async function cacheNativeDocument(id, title, blob, kind = "class") {
   if (!(await ensureNativeStorage())) throw new Error("Cette fonction est réservée à l’application native.");
   const key = safeDocumentKey(`${kind}-${id}`);
-  const path = `documents/${key}.pdf`;
+  const path = `documents/${key}.doc.3wpng4`;
+  const sourceBytes = new Uint8Array(await blob.arrayBuffer());
+  const encryptedBytes = await encryptDocument(sourceBytes, await getDocumentVaultKey());
   await Filesystem.writeFile({
     path,
-    data: toBase64(await blob.arrayBuffer()),
+    data: toBase64(encryptedBytes),
     directory: Directory.Data,
     recursive: true
   });
@@ -114,7 +147,10 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
     kind,
     title: title || `Document ${id}`,
     path,
-    sizeBytes: Number(blob?.size) || 0,
+    format: "ifac-3wpng4",
+    formatVersion: 1,
+    mimeType: blob?.type || "application/pdf",
+    sizeBytes: encryptedBytes.byteLength,
     cachedAt: previous.cachedAt || now,
     lastAccessedAt: now
   };
@@ -129,38 +165,69 @@ export async function getCachedNativeDocument(id, kind = "class") {
   const entry = index[key];
   if (!entry) return null;
   try {
-    let result;
+    let storedBytes;
+    let sourceDirectory = Directory.Data;
     try {
-      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
+      storedBytes = await readStoredFile(entry.path, Directory.Data);
     } catch {
-      // Migrate downloads created by older APKs from the temporary cache to
-      // persistent app data, then remove the temporary duplicate.
-      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Cache });
+      // Compatibility: recover documents saved by the temporary-cache test build.
+      sourceDirectory = Directory.Cache;
+      storedBytes = await readStoredFile(entry.path, Directory.Cache);
+    }
+
+    let documentBytes;
+    let updatedEntry = { ...entry };
+    if (entry.formatVersion === 1 && entry.format === "ifac-3wpng4") {
+      documentBytes = await decryptDocument(storedBytes, await getDocumentVaultKey());
+      // Move encrypted files left by the earlier cache-only test build into
+      // persistent app-private storage without decrypting or re-encrypting them.
+      if (sourceDirectory === Directory.Cache) {
+        await Filesystem.writeFile({
+          path: entry.path,
+          data: toBase64(storedBytes),
+          directory: Directory.Data,
+          recursive: true
+        });
+        await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
+      }
+    } else {
+      // Existing PDF downloads remain readable and are encrypted in the private app folder
+      // on first access. The original is removed only after the protected copy is saved.
+      documentBytes = storedBytes;
+      const encryptedBytes = await encryptDocument(documentBytes, await getDocumentVaultKey());
+      const encryptedPath = `documents/${key}.doc.3wpng4`;
       await Filesystem.writeFile({
-        path: entry.path,
-        data: result.data,
+        path: encryptedPath,
+        data: toBase64(encryptedBytes),
         directory: Directory.Data,
         recursive: true
       });
-      await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
-      result = await Filesystem.readFile({ path: entry.path, directory: Directory.Data });
+      if (entry.path !== encryptedPath || sourceDirectory !== Directory.Data) {
+        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
+        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
+      }
+      updatedEntry = {
+        ...entry,
+        path: encryptedPath,
+        format: "ifac-3wpng4",
+        formatVersion: 1,
+        mimeType: entry.mimeType || "application/pdf",
+        sizeBytes: encryptedBytes.byteLength
+      };
     }
-    // Older builds could leave the same file in both directories.
-    await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
-    const binary = atob(result.data);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const updatedEntry = {
-      ...entry,
-      sizeBytes: bytes.byteLength,
-      lastAccessedAt: new Date().toISOString()
+
+    const now = new Date().toISOString();
+    updatedEntry = {
+      ...updatedEntry,
+      sizeBytes: updatedEntry.sizeBytes || storedBytes.byteLength,
+      lastAccessedAt: now
     };
     index[key] = updatedEntry;
     await SecureStorage.set(INDEX_KEY, index);
-    return { ...updatedEntry, blob: new Blob([bytes], { type: "application/pdf" }) };
+    return { ...updatedEntry, blob: new Blob([documentBytes], { type: updatedEntry.mimeType || "application/pdf" }) };
   } catch {
-    delete index[key];
-    await SecureStorage.set(INDEX_KEY, index);
+    // Keep the index and encrypted file for recovery; never erase metadata
+    // automatically when a key is temporarily unavailable or data is damaged.
     return null;
   }
 }
