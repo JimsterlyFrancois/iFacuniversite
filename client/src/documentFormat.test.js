@@ -41,7 +41,7 @@ test("legacy v1 rejects a wrong key and modified or unsupported files", async ()
 });
 
 test("v2 encrypts independently authenticated chunks and restores the original", async () => {
-  const source = crypto.getRandomValues(new Uint8Array(150_123));
+  const source = Uint8Array.from({ length: 150_123 }, (_, index) => index % 251);
   const key = await importKey(createDocumentKey());
   const encrypted = await encryptDocumentChunked(source, key, { chunkSize: 16 * 1024 });
   const info = getChunkedDocumentInfo(encrypted);
