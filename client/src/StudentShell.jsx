@@ -206,6 +206,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   const [pdfViewer, setPdfViewer] = useState(null);
   const [flyerUpload, setFlyerUpload] = useState({ status: "empty", progress: 0, fileSignature: null, imageKey: null, mimeType: null });
   const flyerUploadAttempt = useRef(0);
+  const loadSequence = useRef(0);
   const [busy, setBusy] = useState(false);
   const [adminStats, setAdminStats] = useState(null);
   const [professorAssignments, setProfessorAssignments] = useState([]);
@@ -319,6 +320,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
   }
 
   async function load() {
+    const loadId = ++loadSequence.current;
     setBusy(true); setFeedback("");
     try {
       if (active === "home") {
@@ -328,10 +330,12 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
           const [documentsResult, announcementsResult, notificationsResult, classDocumentsResult] = await Promise.all([
             request("/documents", { token }), request("/announcements", { token }), request("/notifications", { token }), request("/class-documents", { token })
           ]);
+          if (loadId !== loadSequence.current || active !== "home") return;
           setItems(documentsResult.data || []);
           setServiceCounts({ class: (announcementsResult.data || []).length, notifications: (notificationsResult.data || []).length, classDocs: (classDocumentsResult.data || []).length });
           setUnreadNotificationCount(notificationsResult.unreadCount ?? (notificationsResult.data || []).filter(x => !x.read_at).length);
         } catch (error) {
+          if (loadId !== loadSequence.current || active !== "home") return;
           if (!isNativeApp() || localFiles.length === 0) throw error;
           setItems(localFiles.filter(file => file.kind === "library").map(file => ({
             ...file, created_at: file.cachedAt, mime_type: "application/pdf", offlineOnly: true
@@ -347,6 +351,10 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
           if (!item.has_image) return item;
           try { const response = await fetch(apiUrl(`/api/v1/announcements/${item.id}/image`), { headers: { Authorization: `Bearer ${token}` } }); if (!response.ok) return item; return { ...item, imageUrl: URL.createObjectURL(await response.blob()) }; } catch { return item; }
         }));
+        if (loadId !== loadSequence.current || active !== "class") {
+          decorated.forEach(item => { if (item.imageUrl) URL.revokeObjectURL(item.imageUrl); });
+          return;
+        }
         setItems(decorated);
       }
       if (active === "notes") await loadPrivateNotes();
@@ -392,7 +400,12 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       }
     } catch (e) { setFeedback(e.message); } finally { setBusy(false); }
   }
-  useEffect(() => { load(); }, [active, selectedGroup, selectedClassKey]);
+  useEffect(() => {
+    // Never leave announcement cards mounted in the document home while the
+    // next workspace section is loading.
+    setItems([]);
+    load();
+  }, [active, selectedGroup, selectedClassKey]);
   useEffect(() => {
     let timer;
     let pending = false;

@@ -1,29 +1,17 @@
-# Synchronisation en direct iFac Université
+# Synchronisation temps réel
 
-## Fonctionnement
+Le client utilise Neon Realtime comme canal léger de signalisation. Les événements indiquent qu'une donnée a changé ; le contenu est ensuite relu par les routes API authentifiées. Le contenu des messages et des notes privées n'est pas envoyé dans le canal de signalisation.
 
-Neon Realtime surveille un état d'invalidation léger dans PostgreSQL. Les tables applicatives ne sont jamais envoyées directement au navigateur par ce canal : chaque client reçoit uniquement les noms de tables et leurs compteurs de version. Après un changement validé, le client déclenche les mêmes requêtes API authentifiées qu'auparavant pour recharger les données de son propre espace.
+Le client renouvelle le jeton de requête scellée avant son expiration. Si l'API est temporairement inaccessible, il réessaie le renouvellement sans fermer immédiatement une connexion encore saine. Si Neon signale une erreur terminale ou si le renouvellement est rejeté, l'application ferme l'ancienne connexion et crée un nouveau client avant de se réabonner. Les tentatives de reconnexion utilisent un backoff exponentiel borné entre 1 et 30 secondes et attendent le retour du réseau lorsque l'appareil est hors ligne.
 
-Les écritures et les contrôles d'accès restent dans l'API Express et le système de session iFac existants. Les requêtes de synchronisation sont scellées côté serveur après vérification de la session. Le secret Neon Realtime n'est jamais exposé au navigateur.
+## Reprise après suspension ou fermeture du téléphone
 
-## Tables surveillées
+Les systèmes mobiles peuvent suspendre ou fermer une connexion TCP/WebSocket lorsque l'application passe en arrière-plan ou que le téléphone est éteint. Une connexion qui semble encore ouverte ne garantit donc pas que tous les événements ont été reçus.
 
-Les déclencheurs enregistrent les changements dans les tables suivantes : annonces, cours, documents, facultés, retours, membres de groupes, groupes, messages, options, notes privées, affectations des professeurs, invitations, affectations de rôles, niveaux, matières, universités et utilisateurs.
+À chaque retour au premier plan et au retour du réseau, le client émet un événement local de réconciliation. Les espaces actifs relisent alors leurs données via les API authentifiées. Lorsqu'une nouvelle souscription Neon passe à l'état `live`, une réconciliation est également déclenchée pour récupérer les changements intervenus pendant l'absence. Le canal est recréé si son état est terminal (`error`, `stale` ou `closed`).
 
-Les tables de sessions et de jetons de confirmation ne sont pas surveillées afin d'éviter des événements de synchronisation à chaque vérification de session ou de lien e-mail.
+## Séparation des annonces et des documents
 
-## Déploiement
+Les annonces de classe et leurs images appartiennent à l'espace « Annonces ». La bibliothèque d'accueil reste réservée aux documents pédagogiques. Les chargements asynchrones sont identifiés par une séquence : une réponse tardive provenant de l'espace Annonces ne peut plus remplacer les documents affichés dans l'accueil après un changement de section. Les URL locales des images devenues obsolètes sont libérées.
 
-1. Appliquer `server/db/migrations/20261203_realtime_sync.sql` à la branche Neon de production après validation sur une branche de travail.
-2. Configurer dans Vercel Production :
-   - `NEON_REALTIME_SECRET` (secret serveur)
-   - `NEON_REALTIME_URL` (URL de service)
-   - `VITE_NEON_REALTIME_URL` (URL publique du client)
-3. Déployer le serveur et le client.
-4. Vérifier la route authentifiée `POST /api/v1/sync/live` et l'actualisation des espaces sur deux sessions distinctes.
-
-## Compatibilité et réseau faible
-
-Android, iOS, Chromebook, Windows et le web utilisent le même canal de synchronisation lorsque le réseau est disponible. La synchronisation n'efface pas les caches locaux et ne remplace pas les mécanismes hors connexion. Si un champ ou un formulaire est en cours d'édition, le rechargement des données est différé jusqu'à la fin de l'édition afin de ne pas interrompre la saisie.
-
-Les événements ne contiennent aucune donnée personnelle ou contenu de document. Si Realtime est temporairement indisponible, l'application conserve son fonctionnement habituel et reprend la synchronisation au retour du réseau ou à la reprise de l'application.
+Cette reprise ne garantit pas une connexion réseau active pendant que le système d'exploitation a fermé l'application. Elle garantit la réconciliation des données lorsque l'application revient au premier plan et retrouve le réseau.
