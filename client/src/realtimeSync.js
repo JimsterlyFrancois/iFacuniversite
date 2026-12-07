@@ -103,6 +103,8 @@ export async function startRealtimeSync(token) {
       connectionState = state?.status || connectionState;
       if (connectionState === "live") {
         reconnectAttempt = 0;
+        // A fresh subscription also reconciles changes missed while the app was suspended.
+        dispatchChange();
       } else if (connectionState === "error") {
         reconnectAttempt += 1;
         scheduleReconnect(getRealtimeReconnectDelay(reconnectAttempt));
@@ -112,6 +114,21 @@ export async function startRealtimeSync(token) {
     scheduleRenewal(sealedQuery.expiresAt);
   };
 
+  const onResume = () => {
+    if (document.visibilityState !== "visible") return;
+    // TCP/WebSocket connections can look open after mobile OS suspension while
+    // having missed server changes. Always reconcile data on foreground return.
+    dispatchChange();
+    if (!subscription || ["error", "stale", "closed"].includes(connectionState)) {
+      scheduleReconnect(0);
+    }
+  };
+
+  const onOnline = () => {
+    dispatchChange();
+    reconnectIfNeeded();
+  };
+
   const reconnectIfNeeded = () => {
     if (document.visibilityState !== "visible") return;
     if (!subscription || ["error", "stale", "closed"].includes(connectionState)) {
@@ -119,8 +136,8 @@ export async function startRealtimeSync(token) {
     }
   };
 
-  window.addEventListener("online", reconnectIfNeeded);
-  document.addEventListener("visibilitychange", reconnectIfNeeded);
+  window.addEventListener("online", onOnline);
+  document.addEventListener("visibilitychange", onResume);
 
   try {
     await connect();
@@ -133,8 +150,8 @@ export async function startRealtimeSync(token) {
     stopped = true;
     window.clearTimeout(reconnectTimer);
     reconnectTimer = null;
-    window.removeEventListener("online", reconnectIfNeeded);
-    document.removeEventListener("visibilitychange", reconnectIfNeeded);
+    window.removeEventListener("online", onOnline);
+    document.removeEventListener("visibilitychange", onResume);
     disposeConnection();
   };
 }
