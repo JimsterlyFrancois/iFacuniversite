@@ -1,63 +1,96 @@
 import { createRealtimeClient } from "@neon/realtime/client";
 import { request } from "./apiRequest.js";
+import { getRealtimeReconnectDelay, getRealtimeRenewalDelay } from "./realtimeSyncPolicy.js";
 
 const realtimeUrl = import.meta.env.VITE_NEON_REALTIME_URL;
+const RENEW_RETRY_MS = 1000;
 
 export async function startRealtimeSync(token) {
-  if (!token || !realtimeUrl) {
+  if (!token || !realtimeUrl || typeof window === "undefined") {
     return () => {};
   }
 
-  const client = createRealtimeClient({ url: realtimeUrl });
+  let client = null;
   let subscription = null;
   let renewalTimer = null;
   let reconnectTimer = null;
   let stopped = false;
   let receivedInitialSnapshot = false;
-  let reconnecting = false;
+  let reconnectAttempt = 0;
+  let connectionState = "connecting";
 
   const fetchSealedQuery = () => request("/sync/live", { method: "POST", token });
 
   const dispatchChange = () => {
-    if (typeof window !== "undefined") window.dispatchEvent(new Event("ifac:realtime-change"));
+    window.dispatchEvent(new Event("ifac:realtime-change"));
+  };
+
+  const clearRenewal = () => {
+    window.clearTimeout(renewalTimer);
+    renewalTimer = null;
+  };
+
+  const disposeConnection = () => {
+    clearRenewal();
+    try { subscription?.unsubscribe(); } catch {}
+    subscription = null;
+    try { client?.close(); } catch {}
+    client = null;
+    connectionState = "closed";
+  };
+
+  const scheduleReconnect = (delay) => {
+    if (stopped || reconnectTimer !== null) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+
+    const wait = Number.isFinite(delay)
+      ? Math.max(0, delay)
+      : getRealtimeReconnectDelay(reconnectAttempt);
+    reconnectTimer = window.setTimeout(async () => {
+      reconnectTimer = null;
+      if (stopped || (typeof navigator !== "undefined" && !navigator.onLine)) return;
+      disposeConnection();
+      try {
+        await connect();
+      } catch {
+        reconnectAttempt += 1;
+        scheduleReconnect(getRealtimeReconnectDelay(reconnectAttempt));
+      }
+    }, wait);
   };
 
   const scheduleRenewal = (expiresAt) => {
-    window.clearTimeout(renewalTimer);
+    clearRenewal();
     renewalTimer = window.setTimeout(async () => {
       if (stopped || !subscription) return;
+      let next;
       try {
-        const next = await fetchSealedQuery();
+        next = await fetchSealedQuery();
+      } catch {
+        // A temporary API/network failure does not require replacing a healthy socket.
+        scheduleRenewal(Date.now() + RENEW_RETRY_MS + 10000);
+        return;
+      }
+
+      try {
         await subscription.renew(next);
         scheduleRenewal(next.expiresAt);
       } catch {
-        scheduleReconnect(1500);
+        // Neon subscriptions in error are terminal; reconnect with a fresh client.
+        scheduleReconnect(0);
       }
-    }, Math.max(1000, expiresAt - Date.now() - 10000));
-  };
-
-  const scheduleReconnect = (delay = 2000) => {
-    if (stopped || reconnecting || (typeof navigator !== "undefined" && !navigator.onLine)) return;
-    reconnecting = true;
-    window.clearTimeout(reconnectTimer);
-    reconnectTimer = window.setTimeout(async () => {
-      reconnecting = false;
-      if (stopped) return;
-      try {
-        subscription?.unsubscribe();
-        subscription = null;
-        await connect();
-      } catch {
-        scheduleReconnect(5000);
-      }
-    }, delay);
+    }, getRealtimeRenewalDelay(expiresAt));
   };
 
   const connect = async () => {
     const sealedQuery = await fetchSealedQuery();
     if (stopped) return;
+
+    client = createRealtimeClient({ url: realtimeUrl });
     receivedInitialSnapshot = false;
+    connectionState = "connecting";
     subscription = client.subscribe(sealedQuery);
+
     subscription.onChange(() => {
       if (!receivedInitialSnapshot) {
         receivedInitialSnapshot = true;
@@ -65,31 +98,43 @@ export async function startRealtimeSync(token) {
       }
       dispatchChange();
     });
+
     subscription.onStateChange((state) => {
-      if (state?.status === "error") scheduleReconnect(2000);
+      connectionState = state?.status || connectionState;
+      if (connectionState === "live") {
+        reconnectAttempt = 0;
+      } else if (connectionState === "error") {
+        reconnectAttempt += 1;
+        scheduleReconnect(getRealtimeReconnectDelay(reconnectAttempt));
+      }
     });
+
     scheduleRenewal(sealedQuery.expiresAt);
   };
 
-  const reconnect = () => {
-    if (document.visibilityState === "visible") scheduleReconnect(0);
+  const reconnectIfNeeded = () => {
+    if (document.visibilityState !== "visible") return;
+    if (!subscription || ["error", "stale", "closed"].includes(connectionState)) {
+      scheduleReconnect(0);
+    }
   };
-  window.addEventListener("online", reconnect);
-  document.addEventListener("visibilitychange", reconnect);
+
+  window.addEventListener("online", reconnectIfNeeded);
+  document.addEventListener("visibilitychange", reconnectIfNeeded);
 
   try {
     await connect();
   } catch {
-    scheduleReconnect(5000);
+    reconnectAttempt += 1;
+    scheduleReconnect(getRealtimeReconnectDelay(reconnectAttempt));
   }
 
   return () => {
     stopped = true;
-    window.clearTimeout(renewalTimer);
     window.clearTimeout(reconnectTimer);
-    window.removeEventListener("online", reconnect);
-    document.removeEventListener("visibilitychange", reconnect);
-    subscription?.unsubscribe();
-    client.close();
+    reconnectTimer = null;
+    window.removeEventListener("online", reconnectIfNeeded);
+    document.removeEventListener("visibilitychange", reconnectIfNeeded);
+    disposeConnection();
   };
 }
