@@ -36,7 +36,7 @@ Boucles repérées et conservées car elles sont bornées ou nécessaires :
 - synchronisation des notes privées : traitement séquentiel d'une copie de la file locale ; la création utilise un `clientId` idempotent ;
 - téléversement Tus des images : progression de l'offset par blocs de 6 Mio jusqu'à la taille du fichier ;
 - actualisation : minuterie périodique de cinq minutes, suspendue sur les connexions 2G/économiseur de données et annulée à la fermeture du composant ;
-- reconnexion temps réel : minuterie annulable à la fermeture de la session, mais les échecs répétés en ligne peuvent provoquer une nouvelle tentative toutes les cinq secondes sans plafond ni backoff exponentiel. Cette boucle est utile pour rétablir le direct, mais doit être optimisée pour les réseaux faibles.
+- reconnexion temps réel : minuterie annulable à la fermeture de la session, avec backoff exponentiel borné de 1 à 30 secondes ; une nouvelle instance cliente est créée après une erreur terminale Neon. Les événements de retour au premier plan ne forcent pas une reconnexion si le canal est déjà sain.
 
 Ces boucles ne doivent pas être supprimées. Elles assurent la reprise réseau, l'envoi par blocs ou la synchronisation hors connexion. La reconnexion temps réel à intervalle fixe est conservée pour l'instant et inscrite dans les actions en attente.
 
@@ -58,7 +58,7 @@ La validation des affectations actives est exprimée dans plusieurs requêtes SQ
 1. Tests HTTP d'intégration avec des comptes dédiés : étudiant, délégué, professeur, responsable de programme, responsable de faculté, responsable d'université et administrateur général.
 2. Vérifier les réponses 401/403 et l'étanchéité des périmètres entre universités, facultés, programmes et cours.
 3. Vérifier en environnement de test les routes de publication, téléchargement Range, notifications et synchronisation des notes.
-4. Exécuter les tests et builds GitHub sur le nouveau commit qui ajoute le test multi-rôles.
+4. Exécuter les tests et builds GitHub sur le nouveau commit qui ajoute les tests multi-rôles et la politique de reconnexion temps réel.
 5. Ne fusionner la PR qu'après ces validations et approbation explicite.
 
 ## Conclusion
