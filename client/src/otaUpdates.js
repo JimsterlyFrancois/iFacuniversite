@@ -4,12 +4,17 @@ import { getOtaManifestUrl, getOtaRetryDelay, validateOtaManifest } from "./otaM
 
 const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 const MANIFEST_TIMEOUT_MS = 15000;
+const OTA_IDLE_DELAY_MS = 90 * 1000;
+const OTA_CONSTRAINED_RETRY_MS = 10 * 60 * 1000;
+const OTA_RESUME_DELAY_MS = 30 * 1000;
 
 let readyPromise = null;
 let updateCheckPromise = null;
 let lastSuccessfulCheckAt = 0;
 let consecutiveFailures = 0;
 let retryTimer = null;
+let lastUserActivityAt = Date.now();
+let pendingForceCheck = false;
 
 function isSupportedNativeApp() {
   return Capacitor.isNativePlatform() && ["android", "ios"].includes(Capacitor.getPlatform());
@@ -17,6 +22,20 @@ function isSupportedNativeApp() {
 
 function isAppVisible() {
   return typeof document === "undefined" || document.visibilityState !== "hidden";
+}
+
+function isUserIdle() {
+  return Date.now() - lastUserActivityAt >= OTA_IDLE_DELAY_MS;
+}
+
+function hasConstrainedConnection() {
+  const connection = typeof navigator === "undefined"
+    ? null
+    : navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  return Boolean(
+    connection?.saveData ||
+    ["slow-2g", "2g"].includes(String(connection?.effectiveType || "").toLowerCase())
+  );
 }
 
 async function markCurrentBundleReady() {
@@ -38,19 +57,47 @@ async function markCurrentBundleReady() {
   return readyPromise;
 }
 
-function scheduleRetry() {
-  if (retryTimer !== null || typeof window === "undefined") return;
+// OTA downloads compete for the same limited connection as authenticated API sync.
+// Stage them only after a quiet period, and back off further on constrained networks.
+function scheduleIdleCheck(force = false, delay = OTA_IDLE_DELAY_MS) {
+  if (typeof window === "undefined") return;
+  pendingForceCheck = pendingForceCheck || force;
+  if (retryTimer !== null) window.clearTimeout(retryTimer);
 
-  const delay = getOtaRetryDelay(consecutiveFailures);
   retryTimer = window.setTimeout(() => {
     retryTimer = null;
-    void checkForUpdate(true);
-  }, delay);
-  console.info(`[iFac OTA] Nouvelle tentative dans ${Math.round(delay / 1000)} s.`);
+    if (!isAppVisible()) {
+      scheduleIdleCheck(pendingForceCheck, OTA_RESUME_DELAY_MS);
+      return;
+    }
+    if (!isUserIdle()) {
+      scheduleIdleCheck(pendingForceCheck, OTA_IDLE_DELAY_MS);
+      return;
+    }
+    if (hasConstrainedConnection()) {
+      console.info("[iFac OTA] Téléchargement différé : réseau limité ou mode économie de données.");
+      scheduleIdleCheck(pendingForceCheck, OTA_CONSTRAINED_RETRY_MS);
+      return;
+    }
+
+    const shouldForce = pendingForceCheck;
+    pendingForceCheck = false;
+    void checkForUpdate(shouldForce);
+  }, Math.max(0, delay));
+}
+
+function scheduleRetry() {
+  const delay = getOtaRetryDelay(consecutiveFailures);
+  console.info(`[iFac OTA] Nouvelle tentative après une période d'inactivité, dans ${Math.round(delay / 1000)} s.`);
+  scheduleIdleCheck(true, delay);
 }
 
 async function checkForUpdate(force = false) {
   if (!isSupportedNativeApp() || !isAppVisible()) return;
+  if (!isUserIdle() || hasConstrainedConnection()) {
+    scheduleIdleCheck(force, hasConstrainedConnection() ? OTA_CONSTRAINED_RETRY_MS : OTA_IDLE_DELAY_MS);
+    return;
+  }
   if (updateCheckPromise) return updateCheckPromise;
   if (!force && lastSuccessfulCheckAt && Date.now() - lastSuccessfulCheckAt < UPDATE_CHECK_INTERVAL_MS) return;
 
@@ -96,6 +143,12 @@ async function checkForUpdate(force = false) {
         return;
       }
 
+      // Recheck immediately before the potentially large ZIP transfer.
+      if (!isAppVisible() || !isUserIdle() || hasConstrainedConnection()) {
+        scheduleIdleCheck(true, hasConstrainedConnection() ? OTA_CONSTRAINED_RETRY_MS : OTA_IDLE_DELAY_MS);
+        return;
+      }
+
       const downloaded = await LiveUpdate.getBundles();
       const downloadedIds = Array.isArray(downloaded?.bundleIds) ? downloaded.bundleIds : [];
 
@@ -111,11 +164,6 @@ async function checkForUpdate(force = false) {
       await LiveUpdate.setNextBundle({ bundleId: manifest.bundleId });
       lastSuccessfulCheckAt = Date.now();
       consecutiveFailures = 0;
-
-      if (retryTimer !== null) {
-        window.clearTimeout(retryTimer);
-        retryTimer = null;
-      }
 
       console.info("[iFac OTA] Mise à jour téléchargée et vérifiée. Elle sera activée à la prochaine ouverture complète de l’application.");
     } catch (error) {
@@ -133,27 +181,45 @@ async function checkForUpdate(force = false) {
 export function initializeOtaUpdates() {
   if (!isSupportedNativeApp()) return undefined;
 
-  void markCurrentBundleReady().then(() => checkForUpdate(true));
+  // Mark the currently running bundle ready immediately; defer network work.
+  void markCurrentBundleReady().then(() => scheduleIdleCheck(true, OTA_IDLE_DELAY_MS));
 
+  const noteUserActivity = () => {
+    lastUserActivityAt = Date.now();
+  };
   const checkOnResume = () => {
-    if (isAppVisible()) void checkForUpdate(consecutiveFailures > 0);
+    if (isAppVisible()) scheduleIdleCheck(consecutiveFailures > 0, OTA_RESUME_DELAY_MS);
   };
   const checkOnOnline = () => {
     consecutiveFailures = Math.max(consecutiveFailures, 1);
-    void checkForUpdate(true);
+    scheduleIdleCheck(true, OTA_RESUME_DELAY_MS);
+  };
+  const checkOnConnectionChange = () => {
+    if (isAppVisible()) scheduleIdleCheck(true, OTA_RESUME_DELAY_MS);
   };
 
+  for (const eventName of ["pointerdown", "keydown", "touchstart", "wheel", "click"]) {
+    window.addEventListener(eventName, noteUserActivity, { passive: true });
+  }
   window.addEventListener("focus", checkOnResume);
   window.addEventListener("online", checkOnOnline);
   document.addEventListener("visibilitychange", checkOnResume);
 
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  connection?.addEventListener?.("change", checkOnConnectionChange);
+
   return () => {
+    for (const eventName of ["pointerdown", "keydown", "touchstart", "wheel", "click"]) {
+      window.removeEventListener(eventName, noteUserActivity);
+    }
     window.removeEventListener("focus", checkOnResume);
     window.removeEventListener("online", checkOnOnline);
     document.removeEventListener("visibilitychange", checkOnResume);
+    connection?.removeEventListener?.("change", checkOnConnectionChange);
     if (retryTimer !== null) {
       window.clearTimeout(retryTimer);
       retryTimer = null;
     }
+    pendingForceCheck = false;
   };
 }

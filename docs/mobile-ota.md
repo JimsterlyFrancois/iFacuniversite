@@ -4,7 +4,7 @@
 
 iFac utilise `@capawesome/capacitor-live-update` pour distribuer les mises à jour compatibles de l'interface Android et iOS, sans réinstaller l'application native. Les bundles sont générés lors du build Vercel de production et servis depuis le domaine public iFac.
 
-Au lancement, chaque application native confirme le bon démarrage du bundle courant, vérifie le manifeste correspondant à sa plateforme, contrôle la compatibilité native, puis télécharge en arrière-plan un bundle ZIP signé. Le bundle est programmé pour le prochain lancement complet : aucune page n'est rechargée au milieu d'une session.
+Au lancement, chaque application native confirme immédiatement le bon démarrage du bundle courant. Les vérifications réseau et le téléchargement du bundle ZIP signé sont différés jusqu'à 90 secondes d'inactivité. Ils sont encore différés sur un réseau 2G/slow-2G ou lorsque l'économie de données est activée. Un retour au premier plan ou du réseau reprogramme la vérification après un court délai et une nouvelle période d'inactivité. Le bundle téléchargé est programmé pour le prochain lancement complet : aucune page n'est rechargée au milieu d'une session. Cette règle évite que le transfert OTA concurrence les requêtes API et la synchronisation temps réel, particulièrement sur les connexions faibles.
 
 - Android conserve son manifeste historique `/ota/latest.json` et son identifiant de compatibilité existant.
 - iOS utilise `/ota/ios-latest.json` et un identifiant de compatibilité distinct.
