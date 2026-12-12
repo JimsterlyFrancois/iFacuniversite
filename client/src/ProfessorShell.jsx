@@ -159,7 +159,7 @@ export default function ProfessorShell({ token, user, onLogout, request, theme =
         const result = await response.json().catch(() => ({}));
         throw new Error(result.message || result.error || "Téléchargement impossible.");
       }
-      await cacheNativeDocument(id, name || `document-${id}.pdf`, await response.blob());
+      await cacheNativeDocument(id, name || `document-${id}.pdf`, await response.blob(), "class", { universityId: document.university_id, facultyId: document.faculty_id, programId: document.option_id, courseId: document.course_id });
       setFeedback("Document enregistré dans Documents/iFac Universite sur le téléphone pour une consultation hors connexion.");
     } catch (error) { setFeedback(error.message); }
   }
