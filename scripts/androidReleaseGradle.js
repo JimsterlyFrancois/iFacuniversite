@@ -16,8 +16,16 @@ export function configureGroovyReleaseGradle(source) {
     }`);
 
   result = result.replace(/defaultConfig\s*\{/, `defaultConfig {
-        versionCode Integer.parseInt(System.getenv("ANDROID_VERSION_CODE"))
-        versionName System.getenv("ANDROID_VERSION_NAME")`);
+        def ifacVersionCode = System.getenv("ANDROID_VERSION_CODE")
+        if (!(ifacVersionCode ==~ /[1-9][0-9]*/)) {
+            throw new GradleException("ANDROID_VERSION_CODE must be a positive integer.")
+        }
+        def ifacVersionName = System.getenv("ANDROID_VERSION_NAME")
+        if (!ifacVersionName?.trim()) {
+            throw new GradleException("ANDROID_VERSION_NAME is required.")
+        }
+        versionCode ifacVersionCode.toInteger()
+        versionName ifacVersionName`);
 
   result = result.replace(/buildTypes\s*\{\s*release\s*\{/, `buildTypes {
         release {
@@ -45,8 +53,15 @@ export function configureKotlinReleaseGradle(source) {
     }`);
 
   result = result.replace(/defaultConfig\s*\{/, `defaultConfig {
-        versionCode = System.getenv("ANDROID_VERSION_CODE").toInt()
-        versionName = System.getenv("ANDROID_VERSION_NAME")`);
+        val ifacVersionCode = System.getenv("ANDROID_VERSION_CODE")
+            ?: throw GradleException("ANDROID_VERSION_CODE is required.")
+        if (!ifacVersionCode.matches(Regex("[1-9][0-9]*"))) {
+            throw GradleException("ANDROID_VERSION_CODE must be a positive integer.")
+        }
+        val ifacVersionName = System.getenv("ANDROID_VERSION_NAME")?.takeIf { it.isNotBlank() }
+            ?: throw GradleException("ANDROID_VERSION_NAME is required.")
+        versionCode = ifacVersionCode.toInt()
+        versionName = ifacVersionName`);
 
   result = result.replace(
     /buildTypes\s*\{\s*getByName\("release"\)\s*\{/,
