@@ -146,6 +146,8 @@ async function readStoredFile(path, directory) {
 export async function cacheNativeDocument(id, title, blob, kind = "class") {
   if (!(await ensureNativeStorage())) throw new Error("Cette fonction est réservée à l’application native.");
   const key = safeDocumentKey(`${kind}-${id}`);
+  const index = await readIndex();
+  const previous = index[key] || {};
   let path = `documents/${key}.doc.3wpng4`;
   const sourceBytes = new Uint8Array(await blob.arrayBuffer());
   const encryptedBytes = await encryptDocument(sourceBytes, await getDocumentVaultKey());
@@ -169,9 +171,7 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
       recursive: true
     });
   }
-  const index = await readIndex();
   const now = new Date().toISOString();
-  const previous = index[key] || {};
   index[key] = {
     ...previous,
     id: String(id),
@@ -187,7 +187,19 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
     cachedAt: previous.cachedAt || now,
     lastAccessedAt: now
   };
-  await SecureStorage.set(INDEX_KEY, index);
+  try {
+    await SecureStorage.set(INDEX_KEY, index);
+  } catch (error) {
+    if (android && storageLocation === "public-documents" && path !== previous.path) {
+      await IfacPublicDocuments.delete({ uri: path }).catch(() => {});
+    }
+    throw error;
+  }
+  // A replacement is committed in the private index before the old public
+  // copy is removed. Repeated downloads therefore do not accumulate files.
+  if (android && previous.storageLocation === "public-documents" && previous.path && previous.path !== path) {
+    await IfacPublicDocuments.delete({ uri: previous.path }).catch(() => {});
+  }
   return index[key];
 }
 
@@ -273,11 +285,6 @@ export async function getCachedNativeDocument(id, kind = "class") {
         await IfacPublicDocuments.delete({ uri: saved.uri }).catch(() => {});
         throw new Error("ifac_public_document_verification_failed");
       }
-      if (updatedEntry.path && updatedEntry.path !== entry.path) {
-        await Filesystem.deleteFile({ path: updatedEntry.path, directory: Directory.Data }).catch(() => {});
-      }
-      await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
-      await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
       updatedEntry = {
         ...updatedEntry,
         path: saved.uri,
@@ -297,6 +304,17 @@ export async function getCachedNativeDocument(id, kind = "class") {
     };
     index[key] = updatedEntry;
     await SecureStorage.set(INDEX_KEY, index);
+    // The new encrypted copy is now indexed and authenticated. Only now may
+    // the legacy private/cache source be removed.
+    if (android && entry.storageLocation !== "public-documents") {
+      if (entry.path) {
+        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
+        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
+      }
+      if (entry.path && entry.path !== updatedEntry.path && entry.path.startsWith("content://")) {
+        await IfacPublicDocuments.delete({ uri: entry.path }).catch(() => {});
+      }
+    }
     return { ...updatedEntry, blob: new Blob([documentBytes], { type: updatedEntry.mimeType || "application/pdf" }) };
   } catch {
     // Keep the index and encrypted file for recovery; never erase metadata
