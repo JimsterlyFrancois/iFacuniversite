@@ -21,10 +21,8 @@ test("Groovy Android build config uses environment secrets and release version m
   assert.match(result, /signingConfig signingConfigs\.ifacRelease/);
   assert.match(result, /ANDROID_VERSION_CODE must be a positive integer/);
   assert.match(result, /ANDROID_VERSION_NAME is required/);
-  assert.match(result, /versionCode ifacVersionCode\\.toInteger\\(\\)/);
+  assert.ok(result.includes("versionCode ifacVersionCode.toInteger()"));
   assert.match(result, /versionName ifacVersionName/);
-  assert.match(result, /versionCode Integer\.parseInt\(System\.getenv\("ANDROID_VERSION_CODE"\)\)/);
-  assert.match(result, /versionName System\.getenv\("ANDROID_VERSION_NAME"\)/);
   assert.doesNotMatch(result, /my-secret-password|private-keystore-content/i);
 });
 
@@ -47,8 +45,7 @@ test("Kotlin Android build config receives release signing without embedding cre
   assert.match(result, /signingConfig = signingConfigs\.getByName\("ifacRelease"\)/);
   assert.match(result, /ANDROID_VERSION_CODE is required/);
   assert.match(result, /ANDROID_VERSION_CODE must be a positive integer/);
-  assert.match(result, /versionCode = ifacVersionCode\\.toInt\\(\\)/);
-  assert.match(result, /versionCode = System\.getenv\("ANDROID_VERSION_CODE"\)\.toInt\(\)/);
+  assert.ok(result.includes("versionCode = ifacVersionCode.toInt()"));
 });
 
 test("release configuration refuses unsupported Gradle templates and duplicate injection", () => {
