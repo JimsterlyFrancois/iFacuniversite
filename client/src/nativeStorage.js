@@ -100,8 +100,8 @@ function safeDocumentFileName(title, id) {
   const base = String(title || `Document ${id}`)
     .replace(/[\\\\/:*?"<>|]/g, "_")
     .replace(/\\.[^.]+$/, "")
-    .slice(0, 100) || "document";
-  return `${base}.doc.3wpng4`;
+    .slice(0, 80) || "document";
+  return `${base}-${String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 20)}.doc.3wpng4`;
 }
 
 function toBase64(buffer) {
@@ -272,6 +272,9 @@ export async function getCachedNativeDocument(id, kind = "class") {
       if (verifiedBytes.byteLength !== documentBytes.byteLength) {
         await IfacPublicDocuments.delete({ uri: saved.uri }).catch(() => {});
         throw new Error("ifac_public_document_verification_failed");
+      }
+      if (updatedEntry.path && updatedEntry.path !== entry.path) {
+        await Filesystem.deleteFile({ path: updatedEntry.path, directory: Directory.Data }).catch(() => {});
       }
       await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
       await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
