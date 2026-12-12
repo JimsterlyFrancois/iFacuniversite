@@ -102,8 +102,8 @@ export default function FacultyManagerShell({token,user,onLogout,request,theme =
     try{
       const response=await fetch(apiUrl(`/api/v1/faculty-manager/documents/${doc.id}/download`),{headers:{Authorization:`Bearer ${token}`}});
       if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.message||"Téléchargement impossible pour ce document.");}
-      await cacheNativeDocument(doc.id,doc.file_name||doc.title,await response.blob());
-      setFeedback("Document enregistré dans le cache de l’application pour une consultation hors connexion.");
+      await cacheNativeDocument(doc.id,doc.file_name||doc.title,await response.blob(),"class",{universityId:doc.university_id,facultyId:doc.faculty_id,programId:doc.option_id,courseId:doc.course_id});
+      setFeedback("Document enregistré dans Documents/iFac Universite sur le téléphone pour une consultation hors connexion.");
     }catch(error){setFeedback(error.message);}
     finally{setDownloadingId(null);}
   }

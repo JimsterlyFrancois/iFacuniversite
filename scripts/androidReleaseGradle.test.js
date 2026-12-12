@@ -19,8 +19,10 @@ test("Groovy Android build config uses environment secrets and release version m
   assert.match(result, /signingConfigs\s*\{[\s\S]*storeFile file\(System\.getenv\("ANDROID_KEYSTORE_PATH"\)\)/);
   assert.match(result, /storePassword System\.getenv\("ANDROID_KEYSTORE_PASSWORD"\)/);
   assert.match(result, /signingConfig signingConfigs\.ifacRelease/);
-  assert.match(result, /versionCode Integer\.parseInt\(System\.getenv\("ANDROID_VERSION_CODE"\)\)/);
-  assert.match(result, /versionName System\.getenv\("ANDROID_VERSION_NAME"\)/);
+  assert.match(result, /ANDROID_VERSION_CODE must be a positive integer/);
+  assert.match(result, /ANDROID_VERSION_NAME is required/);
+  assert.ok(result.includes("versionCode ifacVersionCode.toInteger()"));
+  assert.match(result, /versionName ifacVersionName/);
   assert.doesNotMatch(result, /my-secret-password|private-keystore-content/i);
 });
 
@@ -41,7 +43,9 @@ test("Kotlin Android build config receives release signing without embedding cre
   assert.match(result, /create\("ifacRelease"\)/);
   assert.match(result, /storePassword = System\.getenv\("ANDROID_KEYSTORE_PASSWORD"\)/);
   assert.match(result, /signingConfig = signingConfigs\.getByName\("ifacRelease"\)/);
-  assert.match(result, /versionCode = System\.getenv\("ANDROID_VERSION_CODE"\)\.toInt\(\)/);
+  assert.match(result, /ANDROID_VERSION_CODE is required/);
+  assert.match(result, /ANDROID_VERSION_CODE must be a positive integer/);
+  assert.ok(result.includes("versionCode = ifacVersionCode.toInt()"));
 });
 
 test("release configuration refuses unsupported Gradle templates and duplicate injection", () => {

@@ -13,6 +13,8 @@ const NATIVE_FILES = new Set([
   "client/src/nativeStorage.js",
   "client/public/ifac-logo.svg",
   "scripts/generate-android-icons.py",
+  "scripts/install-android-public-documents-plugin.mjs",
+  "native/android/IfacPublicDocumentsPlugin.java",
   "scripts/configure-android-release.mjs",
   "scripts/should-build-android-release.mjs"
 ]);
