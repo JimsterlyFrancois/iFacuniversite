@@ -25,7 +25,7 @@ const mainActivity = await findMainActivity(javaRoot);
 if (!mainActivity) throw new Error("MainActivity.java introuvable après la génération Android.");
 
 const source = await readFile(mainActivity, "utf8");
-const packageName = source.match(/^package\\s+([A-Za-z0-9_.]+);/m)?.[1];
+const packageName = source.match(/^package\s+([A-Za-z0-9_.]+);/m)?.[1];
 if (!packageName) throw new Error("Package Android introuvable dans MainActivity.java.");
 
 const packageDirectory = join(javaRoot, ...packageName.split("."));
@@ -33,7 +33,7 @@ await mkdir(packageDirectory, { recursive: true });
 await copyFile(pluginSource, join(packageDirectory, "IfacPublicDocumentsPlugin.java"));
 
 if (!source.includes("IfacPublicDocumentsPlugin.class")) {
-  const classPattern = /(public\\s+class\\s+MainActivity\\s+extends\\s+BridgeActivity\\s*\\{)/;
+  const classPattern = /(public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\\{)/;
   if (!classPattern.test(source)) throw new Error("Structure MainActivity non reconnue ; enregistrement du plugin annulé.");
   const updated = source.replace(classPattern, `$1
     @Override
@@ -45,4 +45,4 @@ if (!source.includes("IfacPublicDocumentsPlugin.class")) {
   await writeFile(mainActivity, updated, "utf8");
 }
 
-process.stdout.write("Plugin Android iFac Public Documents enregistré. Aucun fichier iOS n'a été modifié.\\n");
+process.stdout.write("Plugin Android iFac Public Documents enregistré. Aucun fichier iOS n'a été modifié.\n");
