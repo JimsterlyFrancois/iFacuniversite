@@ -5,6 +5,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.content.ContentValues;
+import android.database.Cursor;
 import android.util.Base64;
 
 import com.getcapacitor.JSObject;
@@ -49,6 +50,21 @@ public class IfacPublicDocumentsPlugin extends Plugin {
         Uri uri = Uri.parse(value == null ? "" : value);
         if (!"content".equals(uri.getScheme()) || !"media".equals(uri.getAuthority())) {
             throw new IllegalArgumentException("Référence de fichier iFac invalide.");
+        }
+        String relativePath = null;
+        try (Cursor cursor = getContext().getContentResolver().query(
+                uri,
+                new String[] { MediaStore.MediaColumns.RELATIVE_PATH },
+                null,
+                null,
+                null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+                if (column >= 0) relativePath = cursor.getString(column);
+            }
+        }
+        if (relativePath == null || !relativePath.startsWith(Environment.DIRECTORY_DOCUMENTS + "/" + ROOT)) {
+            throw new IllegalArgumentException("Le fichier ne se trouve pas dans l’espace documentaire iFac.");
         }
         return uri;
     }
