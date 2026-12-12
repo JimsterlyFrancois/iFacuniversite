@@ -110,7 +110,7 @@ export default function ProgramManagerShell({ token, user, onLogout, request, th
         const data = await response.json().catch(() => ({}));
         throw new Error(data.message || "Téléchargement impossible pour ce document.");
       }
-      await cacheNativeDocument(doc.id, doc.file_name || doc.title, await response.blob());
+      await cacheNativeDocument(doc.id, doc.file_name || doc.title, await response.blob(), "class", { universityId: doc.university_id, facultyId: doc.faculty_id, programId: doc.option_id, courseId: doc.course_id });
       setFeedback("Document enregistré dans Documents/iFac Universite sur le téléphone pour une consultation hors connexion.");
     } catch (error) { setFeedback(error.message); }
     finally { setDownloadingId(null); }
