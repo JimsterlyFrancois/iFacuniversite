@@ -61,6 +61,24 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install and launch iFac in Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          disable-animations: true
+          script: >-
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk && adb shell monkey -p ht.edu.ifac.universite 1 && sleep 8 && PID="$(adb shell pidof ht.edu.ifac.universite)" && test -n "$PID" && ACTIVITY="$(adb shell dumpsys activity activities | tr -d '\\r' | grep -F 'ht.edu.ifac.universite/.MainActivity' | tail -n 1)" && test -n "$ACTIVITY" && echo "iFac launched: PID=$PID $ACTIVITY" && adb logcat -d -t 4000 -s AndroidRuntime:E > /tmp/ifac-androidruntime.log && if grep -q 'FATAL EXCEPTION' /tmp/ifac-androidruntime.log; then cat /tmp/ifac-androidruntime.log; exit 1; fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:

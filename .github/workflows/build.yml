@@ -33,5 +33,50 @@ jobs:
           for file in server/routes/*.js; do node --check "$file"; done
       - name: Run automated tests
         run: npm test
+      - name: Smoke test production API endpoints without creating data
+        env:
+          IFAC_PRODUCTION_URL: https://i-facuniversite.vercel.app
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.IFAC_PRODUCTION_URL;
+          async function getJson(path) {
+            const response = await fetch(new URL(path, base), {
+              headers: { Accept: "application/json" },
+              signal: AbortSignal.timeout(15000)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}: ${JSON.stringify(data)}`);
+            console.log(`GET ${path}: HTTP ${response.status}`);
+            return data;
+          }
+
+          const health = await getJson("/api/health");
+          if (health.status !== "ok" || health.database !== "connected") {
+            throw new Error("Production API or database health check failed.");
+          }
+
+          for (const path of [
+            "/api/v1/catalog/universities",
+            "/api/v1/catalog/role-universities"
+          ]) {
+            const result = await getJson(path);
+            if (!Array.isArray(result.data)) throw new Error(`${path} did not return a data array.`);
+          }
+
+          const login = await fetch(new URL("/api/v1/auth/login", base), {
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: `ifac-ci-invalid-${process.env.GITHUB_RUN_ID}@invalid.example`,
+              password: "invalid-smoke-test-password"
+            }),
+            signal: AbortSignal.timeout(20000)
+          });
+          const loginBody = await login.json().catch(() => ({}));
+          if (![401, 403].includes(login.status)) {
+            throw new Error(`Expected a normal credential rejection (401/403), got HTTP ${login.status}: ${JSON.stringify(loginBody)}`);
+          }
+          console.log(`POST /api/v1/auth/login: HTTP ${login.status} (expected invalid test credentials; confirms route is not 404/405/503).`);
+          NODE
       - name: Build frontend
         run: npm run build
