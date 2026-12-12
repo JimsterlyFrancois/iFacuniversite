@@ -111,7 +111,7 @@ export default function ProgramManagerShell({ token, user, onLogout, request, th
         throw new Error(data.message || "Téléchargement impossible pour ce document.");
       }
       await cacheNativeDocument(doc.id, doc.file_name || doc.title, await response.blob());
-      setFeedback("Document enregistré dans le cache de l’application pour une consultation hors connexion.");
+      setFeedback("Document enregistré dans Documents/iFac Universite sur le téléphone pour une consultation hors connexion.");
     } catch (error) { setFeedback(error.message); }
     finally { setDownloadingId(null); }
   }

@@ -160,7 +160,7 @@ export default function ProfessorShell({ token, user, onLogout, request, theme =
         throw new Error(result.message || result.error || "Téléchargement impossible.");
       }
       await cacheNativeDocument(id, name || `document-${id}.pdf`, await response.blob());
-      setFeedback("Document enregistré dans le cache de l’application pour une consultation hors connexion.");
+      setFeedback("Document enregistré dans Documents/iFac Universite sur le téléphone pour une consultation hors connexion.");
     } catch (error) { setFeedback(error.message); }
   }
 

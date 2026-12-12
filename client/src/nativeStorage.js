@@ -2,8 +2,10 @@ import { Capacitor } from "@capacitor/core";
 import { SecureStorage } from "@aparajita/capacitor-secure-storage";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { createDocumentKey, encryptDocument, decryptDocument } from "./documentFormat.js";
+import { IfacPublicDocuments } from "./androidPublicDocuments.js";
 
 const native = Capacitor.isNativePlatform();
+const android = native && Capacitor.getPlatform() === "android";
 const PREFIX = "ifac-universite";
 const INDEX_KEY = "offline_documents_index";
 const SESSION_USER_KEY = "session_user";
@@ -87,6 +89,21 @@ function safeDocumentKey(id) {
   return String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
+function fromBase64(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function safeDocumentFileName(title, id) {
+  const base = String(title || `Document ${id}`)
+    .replace(/[^A-Za-z0-9._ -]/g, "_")
+    .replace(/\.[^.]+$/, "")
+    .slice(0, 80) || "document";
+  return `${base}-${String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 20)}.doc.3wpng4`;
+}
+
 function toBase64(buffer) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let binary = "";
@@ -129,15 +146,29 @@ async function readStoredFile(path, directory) {
 export async function cacheNativeDocument(id, title, blob, kind = "class") {
   if (!(await ensureNativeStorage())) throw new Error("Cette fonction est réservée à l’application native.");
   const key = safeDocumentKey(`${kind}-${id}`);
-  const path = `documents/${key}.doc.3wpng4`;
+  let path = `documents/${key}.doc.3wpng4`;
   const sourceBytes = new Uint8Array(await blob.arrayBuffer());
   const encryptedBytes = await encryptDocument(sourceBytes, await getDocumentVaultKey());
-  await Filesystem.writeFile({
-    path,
-    data: toBase64(encryptedBytes),
-    directory: Directory.Data,
-    recursive: true
-  });
+  let storageLocation = "private-app";
+  let relativePath = null;
+  if (android) {
+    const saved = await IfacPublicDocuments.save({
+      relativePath: kind === "library" ? "DOCUMENTS/SHARED" : "DOCUMENTS/IMPORTS",
+      displayName: safeDocumentFileName(title, id),
+      mimeType: "application/octet-stream",
+      data: toBase64(encryptedBytes)
+    });
+    path = saved.uri;
+    relativePath = saved.relativePath;
+    storageLocation = "public-documents";
+  } else {
+    await Filesystem.writeFile({
+      path,
+      data: toBase64(encryptedBytes),
+      directory: Directory.Data,
+      recursive: true
+    });
+  }
   const index = await readIndex();
   const now = new Date().toISOString();
   const previous = index[key] || {};
@@ -147,6 +178,8 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
     kind,
     title: title || `Document ${id}`,
     path,
+    storageLocation,
+    relativePath,
     format: "ifac-3wpng4",
     formatVersion: 1,
     mimeType: blob?.type || "application/pdf",
@@ -167,12 +200,17 @@ export async function getCachedNativeDocument(id, kind = "class") {
   try {
     let storedBytes;
     let sourceDirectory = Directory.Data;
-    try {
-      storedBytes = await readStoredFile(entry.path, Directory.Data);
-    } catch {
-      // Compatibility: recover documents saved by the temporary-cache test build.
-      sourceDirectory = Directory.Cache;
-      storedBytes = await readStoredFile(entry.path, Directory.Cache);
+    if (android && entry.storageLocation === "public-documents") {
+      const result = await IfacPublicDocuments.read({ uri: entry.path });
+      storedBytes = fromBase64(result.data);
+    } else {
+      try {
+        storedBytes = await readStoredFile(entry.path, Directory.Data);
+      } catch {
+        // Compatibility: recover documents saved by the temporary-cache test build.
+        sourceDirectory = Directory.Cache;
+        storedBytes = await readStoredFile(entry.path, Directory.Cache);
+      }
     }
 
     let documentBytes;
@@ -216,6 +254,41 @@ export async function getCachedNativeDocument(id, kind = "class") {
       };
     }
 
+    // Android documents are stored in the phone's visible Documents folder.
+    // Migrate older private/cache copies only after the public encrypted copy
+    // has been read back and successfully authenticated with the existing key.
+    if (android && updatedEntry.storageLocation !== "public-documents") {
+      const encryptedForPublic = entry.formatVersion === 1 && entry.format === "ifac-3wpng4"
+        ? storedBytes
+        : await encryptDocument(documentBytes, await getDocumentVaultKey());
+      const saved = await IfacPublicDocuments.save({
+        relativePath: entry.kind === "library" ? "DOCUMENTS/SHARED" : "DOCUMENTS/IMPORTS",
+        displayName: safeDocumentFileName(entry.title, entry.id),
+        mimeType: "application/octet-stream",
+        data: toBase64(encryptedForPublic)
+      });
+      const verification = await IfacPublicDocuments.read({ uri: saved.uri });
+      const verifiedBytes = await decryptDocument(fromBase64(verification.data), await getDocumentVaultKey());
+      if (verifiedBytes.byteLength !== documentBytes.byteLength) {
+        await IfacPublicDocuments.delete({ uri: saved.uri }).catch(() => {});
+        throw new Error("ifac_public_document_verification_failed");
+      }
+      if (updatedEntry.path && updatedEntry.path !== entry.path) {
+        await Filesystem.deleteFile({ path: updatedEntry.path, directory: Directory.Data }).catch(() => {});
+      }
+      await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
+      await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
+      updatedEntry = {
+        ...updatedEntry,
+        path: saved.uri,
+        storageLocation: "public-documents",
+        relativePath: saved.relativePath,
+        format: "ifac-3wpng4",
+        formatVersion: 1,
+        sizeBytes: encryptedForPublic.byteLength
+      };
+    }
+
     const now = new Date().toISOString();
     updatedEntry = {
       ...updatedEntry,
@@ -256,10 +329,13 @@ export async function deleteCachedNativeDocument(id, kind = "class") {
   const index = await readIndex();
   const entry = index[key];
   if (!entry) return false;
-  // Remove only this document's app-private copies. Session data and notes
-  // remain untouched.
-  await Filesystem.deleteFile({ path: entry.path, directory: Directory.Data }).catch(() => {});
-  await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
+  // Remove only the selected document. Session data and notes remain untouched.
+  if (android && entry.storageLocation === "public-documents") {
+    await IfacPublicDocuments.delete({ uri: entry.path });
+  } else {
+    await Filesystem.deleteFile({ path: entry.path, directory: Directory.Data }).catch(() => {});
+    await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
+  }
   delete index[key];
   await SecureStorage.set(INDEX_KEY, index);
   return true;
