@@ -19,6 +19,8 @@ on:
       - "client/src/otaManifest.js"
       - "client/public/ifac-logo.svg"
       - "scripts/generate-android-icons.py"
+      - "scripts/install-android-public-documents-plugin.mjs"
+      - "native/android/**"
       - "scripts/configure-android-release.mjs"
       - "scripts/should-build-android-release.mjs"
 
@@ -95,6 +97,9 @@ jobs:
 
       - name: Generate Android native project
         run: npx cap add android
+
+      - name: Register Android public documents plugin
+        run: node scripts/install-android-public-documents-plugin.mjs
 
       - name: Sync Capacitor
         run: npx cap sync android
