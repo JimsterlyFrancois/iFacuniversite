@@ -281,7 +281,10 @@ export async function getCachedNativeDocument(id, kind = "class") {
       });
       const verification = await IfacPublicDocuments.read({ uri: saved.uri });
       const verifiedBytes = await decryptDocument(fromBase64(verification.data), await getDocumentVaultKey());
-      if (verifiedBytes.byteLength !== documentBytes.byteLength) {
+      const expectedBytes = documentBytes instanceof Uint8Array ? documentBytes : new Uint8Array(documentBytes);
+      const sameContent = verifiedBytes.byteLength === expectedBytes.byteLength
+        && verifiedBytes.every((byte, index) => byte === expectedBytes[index]);
+      if (!sameContent) {
         await IfacPublicDocuments.delete({ uri: saved.uri }).catch(() => {});
         throw new Error("ifac_public_document_verification_failed");
       }
@@ -303,7 +306,14 @@ export async function getCachedNativeDocument(id, kind = "class") {
       lastAccessedAt: now
     };
     index[key] = updatedEntry;
-    await SecureStorage.set(INDEX_KEY, index);
+    try {
+      await SecureStorage.set(INDEX_KEY, index);
+    } catch (error) {
+      if (android && updatedEntry.storageLocation === "public-documents" && updatedEntry.path !== entry.path) {
+        await IfacPublicDocuments.delete({ uri: updatedEntry.path }).catch(() => {});
+      }
+      throw error;
+    }
     // The new encrypted copy is now indexed and authenticated. Only now may
     // the legacy private/cache source be removed.
     if (android && entry.storageLocation !== "public-documents") {
