@@ -1,5 +1,5 @@
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import { join } from "node:path";
 
 const androidRoot = "android/app/src/main";
 const javaRoot = join(androidRoot, "java");
