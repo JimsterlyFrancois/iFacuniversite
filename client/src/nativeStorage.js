@@ -256,6 +256,7 @@ export async function getCachedNativeDocument(id, kind = "class") {
 
     let documentBytes;
     let updatedEntry = { ...entry };
+    let stagedPrivatePath = null;
     if (entry.formatVersion === 1 && entry.format === "ifac-3wpng4") {
       documentBytes = await decryptDocument(storedBytes, await getDocumentVaultKey());
       // Move encrypted files left by the earlier cache-only test build into
@@ -267,7 +268,7 @@ export async function getCachedNativeDocument(id, kind = "class") {
           directory: Directory.Data,
           recursive: true
         });
-        await Filesystem.deleteFile({ path: entry.path, directory: Directory.Cache }).catch(() => {});
+        // Keep the cache source until the updated private index is committed.
       }
     } else {
       // Existing PDF downloads remain readable and are encrypted in the private app folder
@@ -281,10 +282,7 @@ export async function getCachedNativeDocument(id, kind = "class") {
         directory: Directory.Data,
         recursive: true
       });
-      if (entry.path !== encryptedPath || sourceDirectory !== Directory.Data) {
-        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
-        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
-      }
+      stagedPrivatePath = encryptedPath;
       updatedEntry = {
         ...entry,
         path: encryptedPath,
@@ -343,15 +341,18 @@ export async function getCachedNativeDocument(id, kind = "class") {
       }
       throw error;
     }
-    // The new encrypted copy is now indexed and authenticated. Only now may
-    // the legacy private/cache source be removed.
-    if (android && entry.storageLocation !== "public-documents") {
-      if (entry.path) {
+    // The new copy is now authenticated and its location is committed in the
+    // secure index. Only after that commit may migration sources be removed.
+    if (entry.storageLocation !== "public-documents") {
+      if (entry.path && !(stagedPrivatePath && entry.path === stagedPrivatePath)) {
         await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
-        await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data }).catch(() => {});
+        await Filesystem.deleteFile({
+          path: entry.path,
+          directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data
+        }).catch(() => {});
       }
-      if (entry.path && entry.path !== updatedEntry.path && entry.path.startsWith("content://")) {
-        await IfacPublicDocuments.delete({ uri: entry.path }).catch(() => {});
+      if (stagedPrivatePath && stagedPrivatePath !== updatedEntry.path) {
+        await Filesystem.deleteFile({ path: stagedPrivatePath, directory: Directory.Data }).catch(() => {});
       }
     }
     return { ...updatedEntry, blob: new Blob([documentBytes], { type: updatedEntry.mimeType || "application/pdf" }) };
