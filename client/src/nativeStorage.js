@@ -96,6 +96,29 @@ function fromBase64(value) {
   return bytes;
 }
 
+function safeFolderId(value) {
+  const result = String(value ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  return result || null;
+}
+
+function androidDocumentFolder(kind, metadata = {}) {
+  if (kind === "library") return "DOCUMENTS/SHARED";
+  if (kind === "attachment-image") return "COMMUNICATION/ATTACHMENTS/IMAGES";
+  if (kind === "attachment-audio") return "COMMUNICATION/ATTACHMENTS/AUDIO";
+  if (kind === "attachment-document") return "COMMUNICATION/ATTACHMENTS/DOCUMENTS";
+  if (kind === "attachment-other") return "COMMUNICATION/ATTACHMENTS/OTHER";
+  if (kind === "recording") return "AUDIO/RECORDINGS";
+  if (kind === "transcription") return "AUDIO/TRANSCRIPTIONS";
+  const universityId = safeFolderId(metadata.universityId);
+  const facultyId = safeFolderId(metadata.facultyId);
+  const programId = safeFolderId(metadata.programId);
+  const courseId = safeFolderId(metadata.courseId);
+  if (universityId && facultyId && programId && courseId) {
+    return "DOCUMENTS/UNIVERSITIES/" + universityId + "/FACULTIES/" + facultyId + "/PROGRAMS/" + programId + "/COURSES/" + courseId;
+  }
+  return "DOCUMENTS/IMPORTS";
+}
+
 function safeDocumentFileName(title, id) {
   const base = String(title || `Document ${id}`)
     .replace(/[^A-Za-z0-9._ -]/g, "_")
@@ -143,7 +166,7 @@ async function readStoredFile(path, directory) {
   return bytes;
 }
 
-export async function cacheNativeDocument(id, title, blob, kind = "class") {
+export async function cacheNativeDocument(id, title, blob, kind = "class", metadata = {}) {
   if (!(await ensureNativeStorage())) throw new Error("Cette fonction est réservée à l’application native.");
   const key = safeDocumentKey(`${kind}-${id}`);
   const index = await readIndex();
@@ -155,7 +178,7 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
   let relativePath = null;
   if (android) {
     const saved = await IfacPublicDocuments.save({
-      relativePath: kind === "library" ? "DOCUMENTS/SHARED" : "DOCUMENTS/IMPORTS",
+      relativePath: androidDocumentFolder(kind, metadata),
       displayName: safeDocumentFileName(title, id),
       mimeType: "application/octet-stream",
       data: toBase64(encryptedBytes)
@@ -180,6 +203,12 @@ export async function cacheNativeDocument(id, title, blob, kind = "class") {
     path,
     storageLocation,
     relativePath,
+    academicPath: {
+      universityId: safeFolderId(metadata.universityId),
+      facultyId: safeFolderId(metadata.facultyId),
+      programId: safeFolderId(metadata.programId),
+      courseId: safeFolderId(metadata.courseId)
+    },
     format: "ifac-3wpng4",
     formatVersion: 1,
     mimeType: blob?.type || "application/pdf",
@@ -274,7 +303,7 @@ export async function getCachedNativeDocument(id, kind = "class") {
         ? storedBytes
         : await encryptDocument(documentBytes, await getDocumentVaultKey());
       const saved = await IfacPublicDocuments.save({
-        relativePath: entry.kind === "library" ? "DOCUMENTS/SHARED" : "DOCUMENTS/IMPORTS",
+        relativePath: androidDocumentFolder(entry.kind, entry.academicPath || {}),
         displayName: safeDocumentFileName(entry.title, entry.id),
         mimeType: "application/octet-stream",
         data: toBase64(encryptedForPublic)
