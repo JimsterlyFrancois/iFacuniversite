@@ -257,6 +257,7 @@ export async function getCachedNativeDocument(id, kind = "class") {
     let documentBytes;
     let updatedEntry = { ...entry };
     let stagedPrivatePath = null;
+    let migratedCacheCopy = false;
     if (entry.formatVersion === 1 && entry.format === "ifac-3wpng4") {
       documentBytes = await decryptDocument(storedBytes, await getDocumentVaultKey());
       // Move encrypted files left by the earlier cache-only test build into
@@ -269,6 +270,7 @@ export async function getCachedNativeDocument(id, kind = "class") {
           recursive: true
         });
         // Keep the cache source until the updated private index is committed.
+        migratedCacheCopy = true;
       }
     } else {
       // Existing PDF downloads remain readable and are encrypted in the private app folder
@@ -346,10 +348,12 @@ export async function getCachedNativeDocument(id, kind = "class") {
     if (entry.storageLocation !== "public-documents") {
       if (entry.path && !(stagedPrivatePath && entry.path === stagedPrivatePath)) {
         await Filesystem.deleteFile({ path: entry.path, directory: sourceDirectory }).catch(() => {});
-        await Filesystem.deleteFile({
-          path: entry.path,
-          directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data
-        }).catch(() => {});
+        if (!migratedCacheCopy) {
+          await Filesystem.deleteFile({
+            path: entry.path,
+            directory: sourceDirectory === Directory.Data ? Directory.Cache : Directory.Data
+          }).catch(() => {});
+        }
       }
       if (stagedPrivatePath && stagedPrivatePath !== updatedEntry.path) {
         await Filesystem.deleteFile({ path: stagedPrivatePath, directory: Directory.Data }).catch(() => {});
