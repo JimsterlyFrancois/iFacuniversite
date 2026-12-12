@@ -98,7 +98,10 @@ public class IfacPublicDocumentsPlugin extends Plugin {
             }
             ContentValues ready = new ContentValues();
             ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
-            getContext().getContentResolver().update(item, ready, null, null);
+            int published = getContext().getContentResolver().update(item, ready, null, null);
+            if (published != 1) {
+                throw new IllegalStateException("Android n'a pas pu finaliser la publication du document.");
+            }
             JSObject result = new JSObject();
             result.put("uri", item.toString());
             result.put("relativePath", relativePath);
