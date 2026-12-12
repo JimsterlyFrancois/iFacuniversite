@@ -98,8 +98,8 @@ function fromBase64(value) {
 
 function safeDocumentFileName(title, id) {
   const base = String(title || `Document ${id}`)
-    .replace(/[\\\\/:*?"<>|]/g, "_")
-    .replace(/\\.[^.]+$/, "")
+    .replace(/[^A-Za-z0-9._ -]/g, "_")
+    .replace(/\.[^.]+$/, "")
     .slice(0, 80) || "document";
   return `${base}-${String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 20)}.doc.3wpng4`;
 }
