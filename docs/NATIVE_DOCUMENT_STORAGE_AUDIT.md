@@ -41,3 +41,27 @@ Le dossier `Directory.Data` est privé au bac à sable de l'application. L'absen
 ## Statut
 
 Audit statique uniquement. Aucun fichier utilisateur ni donnée de production n'a été modifié. Le raccordement natif v2 reste une étape distincte et ne doit pas être annoncé comme livré avant tests sur appareils réels.
+
+
+## Décision appliquée — dossier documentaire visible sur Android
+
+La nouvelle implémentation Android conserve les octets chiffrés dans le volume documentaire public via MediaStore, sous :
+
+`Documents/iFac Universite/`
+
+- Les téléchargements de cours sont enregistrés dans `DOCUMENTS/IMPORTS/`.
+- Les documents de bibliothèque sont enregistrés dans `DOCUMENTS/SHARED/`.
+- Le contenu reste chiffré au format `.doc.3wpng4`; le fichier visible dans le gestionnaire de fichiers n'est pas un PDF/Word lisible directement.
+- La clé reste dans Secure Storage et l'index reste dans les données privées iFac.
+- Lorsqu'un ancien fichier privé est ouvert sur Android, iFac crée d'abord sa copie chiffrée publique, la relit et vérifie son authentification avant de supprimer l'ancienne copie locale.
+- Le plugin Android est injecté après `cap add android` par `scripts/install-android-public-documents-plugin.mjs`. Les workflows debug et release l'enregistrent avant `cap sync android`.
+- Cette implémentation cible Android 10 (API 29) et versions ultérieures. Les versions antérieures sont refusées explicitement plutôt que de prétendre utiliser le stockage public sans permission.
+- iOS n'est pas modifié : son chemin de stockage existant reste inchangé.
+
+### Limites et contrôles restant à effectuer
+
+Les dossiers actuellement alimentés sont `DOCUMENTS/IMPORTS` et `DOCUMENTS/SHARED`. Le classement automatique par université, faculté, programme et cours nécessitera de transmettre les identifiants académiques aux appels de téléchargement ; aucune donnée académique ne doit être devinée à partir du nom du fichier.
+
+Le chiffrement protège le contenu contre la lecture directe par une autre application, mais un utilisateur ou une application peut toujours copier le fichier chiffré visible. La suppression ou le déplacement manuel par l'utilisateur dans le gestionnaire de fichiers peut rendre l'entrée locale indisponible.
+
+La compilation Android, l'installation sur appareil physique, la visibilité réelle du dossier dans plusieurs gestionnaires de fichiers, la lecture hors connexion, la migration d'anciens fichiers et la suppression ciblée doivent réussir avant toute publication. Aucun déploiement de production ni changement de données Neon n'est inclus dans cette PR.
