@@ -230,7 +230,7 @@ export function createFacultyManagerRouter({ pool, requireAuth, readPrivateObjec
   router.get("/faculty-manager/documents",requireAuth,requireFacultyManager,async(req,res)=>{
     try{
       const result=await pool.query(`SELECT d.id,d.title,d.course,d.professor,d.description,
-          d.file_name,d.status,d.created_at,o.name AS option_name,l.label AS level_label
+          d.file_name,d.status,d.created_at,d.university_id,d.faculty_id,d.option_id,d.study_level_id,d.course_id,o.name AS option_name,l.label AS level_label
         FROM documents d LEFT JOIN options o ON o.id=d.option_id
         LEFT JOIN study_levels l ON l.id=d.study_level_id
         WHERE d.is_active=TRUE AND d.storage_bucket='class-documents'
