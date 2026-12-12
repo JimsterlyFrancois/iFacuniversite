@@ -375,7 +375,7 @@ router.post("/program-manager/professors", requireAuth, requireProgramManager, a
 
   router.get("/program-manager/documents", requireAuth, requireProgramManager, async (req, res) => {
     try {
-      const result = await pool.query(`SELECT d.id,d.title,d.course,d.professor,d.description,d.file_name,d.status,d.created_at,
+      const result = await pool.query(`SELECT d.id,d.title,d.course,d.professor,d.description,d.file_name,d.status,d.created_at,d.university_id,d.faculty_id,d.option_id,d.study_level_id,d.course_id,
           f.name AS faculty_name,o.name AS option_name,l.label AS level_label
         FROM documents d LEFT JOIN faculties f ON f.id=d.faculty_id
         LEFT JOIN options o ON o.id=d.option_id LEFT JOIN study_levels l ON l.id=d.study_level_id
