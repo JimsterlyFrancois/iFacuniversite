@@ -222,7 +222,7 @@ export default function ProfessorShell({ token, user, onLogout, request, theme =
               </form>}
             </section>
             <section className="professor-card"><h2>Documents déjà publiés</h2>
-              {documents.length ? <div className="professor-list">{documents.map(item => <div className="professor-list-item" key={item.id}><div><div className="professor-doc-title">{item.title}</div><div className="professor-muted">{item.course || "Cours"} · {dateLabel(item.created_at)} · {item.file_name || "PDF"}</div>{item.description && <div className="professor-file-meta">{item.description}</div>}</div>{isNativeApp() && <button className="professor-button secondary" onClick={() => downloadDocument(item.id,item.file_name)}>Télécharger dans l’application</button>}</div>)}</div> : <div className="professor-empty">Aucun document publié ou accessible dans vos cours.</div>}
+              {documents.length ? <div className="professor-list">{documents.map(item => <div className="professor-list-item" key={item.id}><div><div className="professor-doc-title">{item.title}</div><div className="professor-muted">{item.course || "Cours"} · {dateLabel(item.created_at)} · {item.file_name || "PDF"}</div>{item.description && <div className="professor-file-meta">{item.description}</div>}</div>{isNativeApp() && <button className="professor-button secondary" onClick={() => downloadDocument(item.id,item.file_name,item)}>Télécharger dans l’application</button>}</div>)}</div> : <div className="professor-empty">Aucun document publié ou accessible dans vos cours.</div>}
             </section>
           </>}
           {active === "notifications" && <section className="professor-card"><h2>Vos notifications</h2>
