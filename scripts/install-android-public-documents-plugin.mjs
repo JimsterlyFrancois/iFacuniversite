@@ -27,21 +27,25 @@ if (!mainActivity) throw new Error("MainActivity.java introuvable après la gén
 const source = await readFile(mainActivity, "utf8");
 const packageName = source.match(/^package\s+([A-Za-z0-9_.]+);/m)?.[1];
 if (!packageName) throw new Error("Package Android introuvable dans MainActivity.java.");
+if (packageName !== "ht.edu.ifac.universite") {
+  throw new Error("Le package Android ne correspond pas au package du plugin iFac.");
+}
 
 const packageDirectory = join(javaRoot, ...packageName.split("."));
 await mkdir(packageDirectory, { recursive: true });
 await copyFile(pluginSource, join(packageDirectory, "IfacPublicDocumentsPlugin.java"));
 
 if (!source.includes("IfacPublicDocumentsPlugin.class")) {
-  const classPattern = /(public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\\{)/;
-  if (!classPattern.test(source)) throw new Error("Structure MainActivity non reconnue ; enregistrement du plugin annulé.");
-  const updated = source.replace(classPattern, `$1
+  const classStart = source.indexOf("public class MainActivity extends BridgeActivity");
+  const openBrace = classStart < 0 ? -1 : source.indexOf("{", classStart);
+  if (openBrace < 0) throw new Error("Structure MainActivity non reconnue ; enregistrement du plugin annulé.");
+  const updated = source.slice(0, openBrace + 1) + `
     @Override
     public void onCreate(android.os.Bundle savedInstanceState) {
         registerPlugin(IfacPublicDocumentsPlugin.class);
         super.onCreate(savedInstanceState);
     }
-`);
+` + source.slice(openBrace + 1);
   await writeFile(mainActivity, updated, "utf8");
 }
 
