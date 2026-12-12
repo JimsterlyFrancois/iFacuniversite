@@ -152,7 +152,7 @@ export default function ProfessorShell({ token, user, onLogout, request, theme =
     } catch (error) { setFeedback(error.message); }
   }
 
-  async function downloadDocument(id, name) {
+  async function downloadDocument(id, name, document = {}) {
     try {
       const response = await fetch(apiUrl(`/api/v1/class-documents/${id}/download`), { headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) {
