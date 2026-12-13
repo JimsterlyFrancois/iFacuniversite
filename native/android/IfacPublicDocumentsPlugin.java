@@ -31,43 +31,37 @@ public class IfacPublicDocumentsPlugin extends Plugin {
         return true;
     }
 
-    private static final String ROOT_MARKER = "iFac - dossier documentaire.txt";
-
-    private void ensureRootFolder() throws Exception {
-        String rootPath = Environment.DIRECTORY_DOCUMENTS + "/" + ROOT;
+    private void ensureFolderMarker(String relativePath, String markerName, String noteText) throws Exception {
         Uri collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
         String selection = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + "=?";
         try (Cursor cursor = getContext().getContentResolver().query(
                 collection,
                 new String[] { MediaStore.MediaColumns._ID },
                 selection,
-                new String[] { rootPath, ROOT_MARKER },
+                new String[] { relativePath, markerName },
                 null)) {
             if (cursor != null && cursor.moveToFirst()) return;
         }
 
         ContentValues values = new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, ROOT_MARKER);
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, markerName);
         values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH, rootPath);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath);
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri marker = getContext().getContentResolver().insert(collection, values);
-        if (marker == null) throw new IllegalStateException("Android n'a pas pu créer le dossier Documents/iFac Universite.");
+        if (marker == null) throw new IllegalStateException("Android n'a pas pu créer le dossier " + relativePath + ".");
 
         try {
-            byte[] note = ("Dossier documentaire iFac Universite.\n"
-                    + "Les documents enregistrés ici sont chiffrés et ne peuvent être ouverts que depuis iFac.\n"
-                    + "Pour consulter un document hors connexion, téléchargez-le d'abord dans l'application avec Internet.\n")
-                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] note = noteText.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             try (OutputStream output = getContext().getContentResolver().openOutputStream(marker, "w")) {
-                if (output == null) throw new IllegalStateException("Impossible de finaliser le dossier iFac.");
+                if (output == null) throw new IllegalStateException("Impossible de finaliser le dossier " + relativePath + ".");
                 output.write(note);
                 output.flush();
             }
             ContentValues ready = new ContentValues();
             ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (getContext().getContentResolver().update(marker, ready, null, null) != 1) {
-                throw new IllegalStateException("Android n'a pas publié le dossier documentaire iFac.");
+                throw new IllegalStateException("Android n'a pas publié le dossier " + relativePath + ".");
             }
         } catch (Exception error) {
             try { getContext().getContentResolver().delete(marker, null, null); } catch (Exception ignored) {}
@@ -75,18 +69,16 @@ public class IfacPublicDocumentsPlugin extends Plugin {
         }
     }
 
-    @PluginMethod
-    public void ensureRoot(PluginCall call) {
-        if (!supported(call)) return;
-        try {
-            ensureRootFolder();
-            JSObject result = new JSObject();
-            result.put("relativePath", Environment.DIRECTORY_DOCUMENTS + "/" + ROOT);
-            result.put("created", true);
-            call.resolve(result);
-        } catch (Exception error) {
-            call.reject(error.getMessage() == null ? "Création du dossier documentaire impossible." : error.getMessage(), "DOCUMENT_ROOT_FAILED");
-        }
+    private void ensureRootFolder() throws Exception {
+        String rootPath = Environment.DIRECTORY_DOCUMENTS + "/" + ROOT;
+        ensureFolderMarker(rootPath, "iFac - dossier documentaire.txt",
+                "Espace de fichiers iFac Universite.\\nLes fichiers personnels et pieces jointes sont conserves sous forme chiffree.\\n");
+        ensureFolderMarker(rootPath + "iFac document/", "iFac - dossier documents.txt",
+                "Documents de cours et fichiers recus. Contenu chiffre, ouverture depuis iFac.\\n");
+        ensureFolderMarker(rootPath + "iFac audio/", "iFac - dossier audio.txt",
+                "Enregistrements et pieces audio. Contenu chiffre, ouverture depuis iFac.\\n");
+        ensureFolderMarker(rootPath + "iFac annonces/", "iFac - dossier annonces.txt",
+                "Visuels et pieces jointes des annonces. Contenu chiffre, ouverture depuis iFac.\\n");
     }
 
     private String safeRelativePath(String value) {
