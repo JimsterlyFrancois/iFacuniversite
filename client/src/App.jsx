@@ -11,13 +11,21 @@ import GeneralAdminShell from "./GeneralAdminShell.jsx";
 import PlatformAnnouncementFeed from "./PlatformAnnouncementFeed.jsx";
 import AcademicCourseRequestFields from "./AcademicCourseRequestFields.jsx";
 import { readCatalogCache, writeCatalogCache } from "./catalogCache.js";
-import { isNativeApp, getNativeSession, getNativeSessionUser, getNativeSavedEmail, saveNativeSession, clearNativeSession } from "./nativeStorage.js";
+import { isNativeApp, getNativeSession, getNativeSessionUser, getNativeSavedEmail, saveNativeSession, clearNativeSession, ensureNativeDocumentRoot } from "./nativeStorage.js";
 import { getAvailableWorkspaceRoles, getWorkspacePortal, resolveActiveWorkspaceRole } from "./workspaceRouting.js";
 
 function Field({ label, children }) { return <label className="field"><span>{label}</span>{children}</label>; }
 
 export default function App() {
   useEffect(() => initializeOtaUpdates(), []);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    // Materialize the public Documents folder even before the first document download.
+    ensureNativeDocumentRoot().catch(() => {
+      // Folder creation is retried by the native document plugin on the next save.
+    });
+  }, []);
   const [token, setToken] = useState("");
   const [savedEmail, setSavedEmail] = useState("");
   const [authReady, setAuthReady] = useState(false);
