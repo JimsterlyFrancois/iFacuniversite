@@ -164,14 +164,26 @@ async function getOfflineApiCacheKey() {
 export async function protectOfflineApiCacheValue(value) {
   if (!android) return { protected: false, value };
   const key = await getOfflineApiCacheKey();
-  const encrypted = await encryptDocument(new TextEncoder().encode(JSON.stringify(value)), key);
-  return { protected: true, payload: toBase64(encrypted) };
+  const isBlob = typeof Blob !== "undefined" && value instanceof Blob;
+  const bytes = isBlob
+    ? new Uint8Array(await value.arrayBuffer())
+    : new TextEncoder().encode(JSON.stringify(value));
+  const encrypted = await encryptDocument(bytes, key);
+  return {
+    protected: true,
+    valueType: isBlob ? "blob" : "json",
+    mimeType: isBlob ? value.type : undefined,
+    payload: toBase64(encrypted)
+  };
 }
 
 export async function restoreOfflineApiCacheValue(record) {
   if (!record || record.protected !== true) return record?.value ?? record;
   const key = await getOfflineApiCacheKey();
   const decrypted = await decryptDocument(fromBase64(record.payload), key);
+  if (record.valueType === "blob") {
+    return new Blob([decrypted], { type: record.mimeType || "application/octet-stream" });
+  }
   return JSON.parse(new TextDecoder().decode(decrypted));
 }
 
