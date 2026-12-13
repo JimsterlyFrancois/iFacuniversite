@@ -89,3 +89,28 @@ export async function putOfflineApiResponse(url, token, data) {
     return false;
   }
 }
+
+
+export async function fetchOfflineAsset(url, token, fetchImpl = (...args) => globalThis.fetch(...args)) {
+  const cacheUrl = "asset:" + String(url);
+  let cached;
+  try { cached = await getOfflineApiResponse(cacheUrl, token); } catch {}
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return typeof Blob !== "undefined" && cached instanceof Blob ? cached : null;
+  }
+
+  try {
+    const response = await fetchImpl(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!response.ok) {
+      if (response.status >= 500 && typeof Blob !== "undefined" && cached instanceof Blob) return cached;
+      return null;
+    }
+    const blob = await response.blob();
+    await putOfflineApiResponse(cacheUrl, token, blob);
+    return blob;
+  } catch {
+    return typeof Blob !== "undefined" && cached instanceof Blob ? cached : null;
+  }
+}
