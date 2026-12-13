@@ -81,6 +81,24 @@ public class IfacPublicDocumentsPlugin extends Plugin {
                 "Visuels et pieces jointes des annonces. Contenu chiffre, ouverture depuis iFac.\\n");
     }
 
+    @PluginMethod
+    public void ensureRoot(PluginCall call) {
+        if (!supported(call)) return;
+        try {
+            ensureRootFolder();
+            JSObject result = new JSObject();
+            result.put("created", true);
+            result.put("root", Environment.DIRECTORY_DOCUMENTS + "/" + ROOT);
+            result.put("folders", new org.json.JSONArray()
+                    .put("iFac document")
+                    .put("iFac audio")
+                    .put("iFac annonces"));
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "Impossible de préparer les dossiers iFac." : error.getMessage(), "DOCUMENT_ROOT_FAILED");
+        }
+    }
+
     private String safeRelativePath(String value) {
         String candidate = value == null ? "DOCUMENTS/IMPORTS" : value.trim();
         if (candidate.isEmpty() || candidate.startsWith("/") || candidate.contains("..")) {
