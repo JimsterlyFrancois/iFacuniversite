@@ -23,7 +23,7 @@ export function hasNativeDependencyChanges(previousPackage, currentPackage) {
   const names = new Set();
   for (const source of [previousPackage, currentPackage]) {
     for (const group of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
-      for (const name of Object.keys(source?.[group] ?? {})) names.add(name);
+      for (const name of Object.keys(source?.[group] ?? {})) if (NATIVE_PACKAGE_PATTERN.test(name)) names.add(name);
     }
   }
 
