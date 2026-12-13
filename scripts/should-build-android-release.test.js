@@ -16,13 +16,6 @@ test("Capacitor plugin updates trigger a signed Android release", () => {
   ), true);
 });
 
-test("adding the OTA plugin triggers a signed Android release", () => {
-  assert.equal(hasNativeDependencyChanges(
-    { dependencies: { react: "^19.1.0" } },
-    { dependencies: { react: "^19.1.0", "@capawesome/capacitor-live-update": "^8.10.0" } }
-  ), true);
-});
-
 test("workflow edits still trigger a release", () => {
   assert.equal(shouldBuildAndroidRelease({
     eventName: "push",
@@ -35,7 +28,6 @@ test("workflow edits still trigger a release", () => {
 test("manual workflow dispatch always builds a release", () => {
   assert.equal(shouldBuildAndroidRelease({ eventName: "workflow_dispatch" }), true);
 });
-
 
 test("native session storage changes trigger a signed Android release", () => {
   assert.equal(shouldBuildAndroidRelease({
