@@ -328,13 +328,27 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         const localFiles = isNativeApp() ? await listCachedNativeDocuments().catch(() => []) : [];
         if (isNativeApp()) setCachedDocuments(localFiles);
         try {
-          const [documentsResult, announcementsResult, notificationsResult, classDocumentsResult] = await Promise.all([
+          const [documentsResult, announcementsResult, notificationsResult, classDocumentsResult] = await Promise.allSettled([
             request("/documents", { token }), request("/announcements", { token }), request("/notifications", { token }), request("/class-documents", { token })
           ]);
           if (loadId !== loadSequence.current || active !== "home") return;
-          setItems(documentsResult.data || []);
-          setServiceCounts({ class: (announcementsResult.data || []).length, notifications: (notificationsResult.data || []).length, classDocs: (classDocumentsResult.data || []).length });
-          setUnreadNotificationCount(notificationsResult.unreadCount ?? (notificationsResult.data || []).filter(x => !x.read_at).length);
+          if (documentsResult.status === "fulfilled") {
+            setItems(documentsResult.value.data || []);
+          } else {
+            setItems(localFiles.filter(file => file.kind === "library").map(file => ({
+              ...file, created_at: file.cachedAt, mime_type: "application/pdf", offlineOnly: true
+            })));
+          }
+          const announcementRows = announcementsResult.status === "fulfilled" ? announcementsResult.value.data || [] : [];
+          const notificationRows = notificationsResult.status === "fulfilled" ? notificationsResult.value.data || [] : [];
+          const classDocumentRows = classDocumentsResult.status === "fulfilled" ? classDocumentsResult.value.data || [] : [];
+          setServiceCounts({ class: announcementRows.length, notifications: notificationRows.length, classDocs: classDocumentRows.length });
+          if (notificationsResult.status === "fulfilled") {
+            setUnreadNotificationCount(notificationsResult.value.unreadCount ?? notificationRows.filter(x => !x.read_at).length);
+          }
+          if ([documentsResult, announcementsResult, notificationsResult, classDocumentsResult].some(result => result.status === "rejected")) {
+            setFeedback("Certaines informations ne sont pas encore enregistrées sur cet appareil. Reconnectez-vous pour les charger.");
+          }
         } catch (error) {
           if (loadId !== loadSequence.current || active !== "home") return;
           if (!isNativeApp() || localFiles.length === 0) throw error;
