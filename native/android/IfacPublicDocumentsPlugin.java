@@ -55,9 +55,9 @@ public class IfacPublicDocumentsPlugin extends Plugin {
         if (marker == null) throw new IllegalStateException("Android n'a pas pu créer le dossier Documents/iFac Universite.");
 
         try {
-            byte[] note = ("Dossier documentaire iFac Universite.\\n"
-                    + "Les documents enregistrés ici sont chiffrés et ne peuvent être ouverts que depuis iFac.\\n"
-                    + "Pour consulter un document hors connexion, téléchargez-le d'abord dans l'application avec Internet.\\n")
+            byte[] note = ("Dossier documentaire iFac Universite.\n"
+                    + "Les documents enregistrés ici sont chiffrés et ne peuvent être ouverts que depuis iFac.\n"
+                    + "Pour consulter un document hors connexion, téléchargez-le d'abord dans l'application avec Internet.\n")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             try (OutputStream output = getContext().getContentResolver().openOutputStream(marker, "w")) {
                 if (output == null) throw new IllegalStateException("Impossible de finaliser le dossier iFac.");
@@ -138,7 +138,8 @@ public class IfacPublicDocumentsPlugin extends Plugin {
         }
         Uri item = null;
         try {
-            ensureRootFolder();\n            String relativePath = safeRelativePath(call.getString("relativePath"));
+            ensureRootFolder();
+            String relativePath = safeRelativePath(call.getString("relativePath"));
             String safeName = displayName.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
             if (safeName.isEmpty()) throw new IllegalArgumentException("Nom de fichier invalide.");
             ContentValues values = new ContentValues();
