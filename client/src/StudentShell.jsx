@@ -4,6 +4,7 @@ import ProfessorManagement from "./ProfessorManagement.jsx";
 import CourseManagement from "./CourseManagement.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { isNativeApp, cacheNativeDocument, getCachedNativeDocument, listCachedNativeDocuments, deleteCachedNativeDocument, getNativePrivateNotes, saveNativePrivateNotes } from "./nativeStorage.js";
+import { fetchOfflineAsset } from "./offlineApiCache.js";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 const destinations = [
@@ -349,7 +350,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         if (user.role === "admin") { const adminResult = await request("/admin/announcements", { token }); setAdminAnnouncements(adminResult.data || []); setCanUploadAnnouncementFlyer(Boolean(adminResult.canUploadFlyers)); }
         const decorated = await Promise.all((r.data || []).map(async item => {
           if (!item.has_image) return item;
-          try { const response = await fetch(apiUrl(`/api/v1/announcements/${item.id}/image`), { headers: { Authorization: `Bearer ${token}` } }); if (!response.ok) return item; return { ...item, imageUrl: URL.createObjectURL(await response.blob()) }; } catch { return item; }
+          try { const blob = await fetchOfflineAsset(apiUrl(`/api/v1/announcements/${item.id}/image`), token); return blob ? { ...item, imageUrl: URL.createObjectURL(blob) } : item; } catch { return item; }
         }));
         if (loadId !== loadSequence.current || active !== "class") {
           decorated.forEach(item => { if (item.imageUrl) URL.revokeObjectURL(item.imageUrl); });
@@ -594,12 +595,20 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       const cached = await getCachedNativeDocument(id, "library");
       if (cached) { setPdfViewer({ url: URL.createObjectURL(cached.blob), title: cached.title || title }); return; }
     }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setFeedback("Ce document n’a pas encore été téléchargé. Connectez-vous à Internet et choisissez « Télécharger dans l’application ».");
+      return;
+    }
     return viewPdf(`/api/v1/documents/${id}/download`, title);
   }
   async function viewClassDocument(id, title) {
     if (isNativeApp()) {
       const cached = await getCachedNativeDocument(id);
       if (cached) { setPdfViewer({ url: URL.createObjectURL(cached.blob), title: cached.title || title }); return; }
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setFeedback("Ce document n’a pas encore été téléchargé. Connectez-vous à Internet et choisissez « Télécharger dans l’application ».");
+      return;
     }
     return viewPdf(`/api/v1/class-documents/${id}/download`, title);
   }
