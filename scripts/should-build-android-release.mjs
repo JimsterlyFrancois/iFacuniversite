@@ -7,6 +7,8 @@ const NATIVE_FILES = new Set([
   // Changes in these files alter the web app bundled in the signed APK.
   "client/src/apiBase.js",
   "client/src/apiRequest.js",
+  "client/src/realtimeSync.js",
+  "client/src/realtimeSyncPolicy.js",
   // Secure Android session storage changes must ship in a fresh native binary.
   "client/src/nativeStorage.js",
   "client/public/ifac-logo.svg",
