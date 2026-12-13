@@ -152,15 +152,15 @@ export default function ProfessorShell({ token, user, onLogout, request, theme =
     } catch (error) { setFeedback(error.message); }
   }
 
-  async function downloadDocument(id, name) {
+  async function downloadDocument(id, name, document = {}) {
     try {
       const response = await fetch(apiUrl(`/api/v1/class-documents/${id}/download`), { headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) {
         const result = await response.json().catch(() => ({}));
         throw new Error(result.message || result.error || "Téléchargement impossible.");
       }
-      await cacheNativeDocument(id, name || `document-${id}.pdf`, await response.blob());
-      setFeedback("Document enregistré dans le cache de l’application pour une consultation hors connexion.");
+      await cacheNativeDocument(id, name || `document-${id}.pdf`, await response.blob(), "class", { universityId: document.university_id, facultyId: document.faculty_id, programId: document.option_id, courseId: document.course_id });
+      setFeedback("Document enregistré dans Documents/iFac Universite sur le téléphone pour une consultation hors connexion.");
     } catch (error) { setFeedback(error.message); }
   }
 
@@ -222,7 +222,7 @@ export default function ProfessorShell({ token, user, onLogout, request, theme =
               </form>}
             </section>
             <section className="professor-card"><h2>Documents déjà publiés</h2>
-              {documents.length ? <div className="professor-list">{documents.map(item => <div className="professor-list-item" key={item.id}><div><div className="professor-doc-title">{item.title}</div><div className="professor-muted">{item.course || "Cours"} · {dateLabel(item.created_at)} · {item.file_name || "PDF"}</div>{item.description && <div className="professor-file-meta">{item.description}</div>}</div>{isNativeApp() && <button className="professor-button secondary" onClick={() => downloadDocument(item.id,item.file_name)}>Télécharger dans l’application</button>}</div>)}</div> : <div className="professor-empty">Aucun document publié ou accessible dans vos cours.</div>}
+              {documents.length ? <div className="professor-list">{documents.map(item => <div className="professor-list-item" key={item.id}><div><div className="professor-doc-title">{item.title}</div><div className="professor-muted">{item.course || "Cours"} · {dateLabel(item.created_at)} · {item.file_name || "PDF"}</div>{item.description && <div className="professor-file-meta">{item.description}</div>}</div>{isNativeApp() && <button className="professor-button secondary" onClick={() => downloadDocument(item.id,item.file_name,item)}>Télécharger dans l’application</button>}</div>)}</div> : <div className="professor-empty">Aucun document publié ou accessible dans vos cours.</div>}
             </section>
           </>}
           {active === "notifications" && <section className="professor-card"><h2>Vos notifications</h2>

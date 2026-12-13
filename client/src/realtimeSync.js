@@ -6,9 +6,7 @@ const realtimeUrl = import.meta.env.VITE_NEON_REALTIME_URL;
 const RENEW_RETRY_MS = 1000;
 
 export async function startRealtimeSync(token) {
-  if (!token || !realtimeUrl || typeof window === "undefined") {
-    return () => {};
-  }
+  if (!token || !realtimeUrl || typeof window === "undefined") return () => {};
 
   let client = null;
   let subscription = null;
@@ -20,10 +18,7 @@ export async function startRealtimeSync(token) {
   let connectionState = "connecting";
 
   const fetchSealedQuery = () => request("/sync/live", { method: "POST", token });
-
-  const dispatchChange = () => {
-    window.dispatchEvent(new Event("ifac:realtime-change"));
-  };
+  const dispatchChange = () => window.dispatchEvent(new Event("ifac:realtime-change"));
 
   const clearRenewal = () => {
     window.clearTimeout(renewalTimer);
@@ -37,49 +32,6 @@ export async function startRealtimeSync(token) {
     try { client?.close(); } catch {}
     client = null;
     connectionState = "closed";
-  };
-
-  const scheduleReconnect = (delay) => {
-    if (stopped || reconnectTimer !== null) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
-
-    const wait = Number.isFinite(delay)
-      ? Math.max(0, delay)
-      : getRealtimeReconnectDelay(reconnectAttempt);
-    reconnectTimer = window.setTimeout(async () => {
-      reconnectTimer = null;
-      if (stopped || (typeof navigator !== "undefined" && !navigator.onLine)) return;
-      disposeConnection();
-      try {
-        await connect();
-      } catch {
-        reconnectAttempt += 1;
-        scheduleReconnect(getRealtimeReconnectDelay(reconnectAttempt));
-      }
-    }, wait);
-  };
-
-  const scheduleRenewal = (expiresAt) => {
-    clearRenewal();
-    renewalTimer = window.setTimeout(async () => {
-      if (stopped || !subscription) return;
-      let next;
-      try {
-        next = await fetchSealedQuery();
-      } catch {
-        // A temporary API/network failure does not require replacing a healthy socket.
-        scheduleRenewal(Date.now() + RENEW_RETRY_MS + 10000);
-        return;
-      }
-
-      try {
-        await subscription.renew(next);
-        scheduleRenewal(next.expiresAt);
-      } catch {
-        // Neon subscriptions in error are terminal; reconnect with a fresh client.
-        scheduleReconnect(0);
-      }
-    }, getRealtimeRenewalDelay(expiresAt));
   };
 
   const connect = async () => {
@@ -99,11 +51,11 @@ export async function startRealtimeSync(token) {
       dispatchChange();
     });
 
-    subscription.onStateChange((state) => {
+    subscription.onStateChange(state => {
       connectionState = state?.status || connectionState;
       if (connectionState === "live") {
         reconnectAttempt = 0;
-        // A fresh subscription also reconciles changes missed while the app was suspended.
+        // Re-read authoritative API data after every new subscription snapshot.
         dispatchChange();
       } else if (connectionState === "error") {
         reconnectAttempt += 1;
@@ -114,26 +66,66 @@ export async function startRealtimeSync(token) {
     scheduleRenewal(sealedQuery.expiresAt);
   };
 
+  const scheduleReconnect = delay => {
+    if (stopped || reconnectTimer !== null) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+
+    const wait = Number.isFinite(delay) ? Math.max(0, delay) : getRealtimeReconnectDelay(reconnectAttempt);
+    reconnectTimer = window.setTimeout(async () => {
+      reconnectTimer = null;
+      if (stopped || (typeof navigator !== "undefined" && !navigator.onLine)) return;
+      disposeConnection();
+      try {
+        await connect();
+      } catch {
+        reconnectAttempt += 1;
+        scheduleReconnect(getRealtimeReconnectDelay(reconnectAttempt));
+      }
+    }, wait);
+  };
+
+  const forceReconnect = () => {
+    if (stopped || (typeof navigator !== "undefined" && !navigator.onLine)) return;
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    scheduleReconnect(0);
+  };
+
+  const scheduleRenewal = expiresAt => {
+    clearRenewal();
+    renewalTimer = window.setTimeout(async () => {
+      if (stopped || !subscription) return;
+      let next;
+      try {
+        next = await fetchSealedQuery();
+      } catch {
+        // Keep the current subscription while retrying a temporary API failure.
+        scheduleRenewal(Date.now() + RENEW_RETRY_MS + 10000);
+        return;
+      }
+
+      try {
+        await subscription.renew(next);
+        scheduleRenewal(next.expiresAt);
+      } catch {
+        forceReconnect();
+      }
+    }, getRealtimeRenewalDelay(expiresAt));
+  };
+
   const onResume = () => {
     if (document.visibilityState !== "visible") return;
-    // TCP/WebSocket connections can look open after mobile OS suspension while
-    // having missed server changes. Always reconcile data on foreground return.
+    // Mobile OS suspension can leave a half-open socket that still reports "live".
+    // Recreate it to obtain a fresh server snapshot, then refresh active screens.
     dispatchChange();
-    if (!subscription || ["error", "stale", "closed"].includes(connectionState)) {
-      scheduleReconnect(0);
-    }
+    forceReconnect();
   };
 
   const onOnline = () => {
     dispatchChange();
-    reconnectIfNeeded();
-  };
-
-  const reconnectIfNeeded = () => {
-    if (document.visibilityState !== "visible") return;
-    if (!subscription || ["error", "stale", "closed"].includes(connectionState)) {
-      scheduleReconnect(0);
-    }
+    forceReconnect();
   };
 
   window.addEventListener("online", onOnline);
@@ -148,7 +140,7 @@ export async function startRealtimeSync(token) {
 
   return () => {
     stopped = true;
-    window.clearTimeout(reconnectTimer);
+    if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
     reconnectTimer = null;
     window.removeEventListener("online", onOnline);
     document.removeEventListener("visibilitychange", onResume);

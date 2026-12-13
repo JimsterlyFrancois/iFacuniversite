@@ -73,6 +73,10 @@ test("read-only requests retry temporary server responses once", async () => {
     urlForPath: path => path,
     retryDelayMs: 0,
     waitImpl: async () => {},
+    cache: {
+      get: async () => ({ data: ["stale-cache"] }),
+      put: async () => true
+    },
     fetchImpl: async () => {
       calls += 1;
       return calls === 1 ? unavailable(503) : ok({ data: [] });
@@ -117,4 +121,62 @@ test("login mutations reach the /api/v1 server route", async () => {
     globalThis.fetch = originalFetch;
   }
   assert.equal(capturedUrl, "/api/v1/auth/login");
+});
+
+
+test("offline GET requests return the last response saved for the same account", async () => {
+  const values = new Map();
+  const cache = {
+    get: async (url, token) => values.get(url + ":" + token),
+    put: async (url, token, data) => values.set(url + ":" + token, data)
+  };
+  const requestOnline = createApiRequest({
+    urlForPath: path => "https://ifac.example" + path,
+    cache,
+    isOnline: () => true,
+    fetchImpl: async () => ok({ data: [{ id: 7, body: "Conversation conservée" }] })
+  });
+  const saved = await requestOnline("/messages/groups/4", { token: "account-a" });
+  assert.equal(saved.data[0].body, "Conversation conservée");
+
+  const requestOffline = createApiRequest({
+    urlForPath: path => "https://ifac.example" + path,
+    cache,
+    isOnline: () => false,
+    fetchImpl: async () => { throw new Error("must not reach network"); }
+  });
+  assert.deepEqual(await requestOffline("/messages/groups/4", { token: "account-a" }), saved);
+  await assert.rejects(
+    requestOffline("/messages/groups/4", { token: "account-b" }),
+    error => error.message === "network_unreachable"
+  );
+});
+
+test("network interruption falls back to cached GET data but authentication errors do not", async () => {
+  const saved = { data: [{ id: 1 }] };
+  const cache = { get: async () => saved, put: async () => true };
+  const offlineFallback = createApiRequest({
+    urlForPath: path => path,
+    cache,
+    isOnline: () => true,
+    retryDelayMs: 0,
+    waitImpl: async () => {},
+    fetchImpl: async () => { throw new Error("network down"); }
+  });
+  assert.deepEqual(await offlineFallback("/messages/groups/1", { token: "token" }), saved);
+
+  const unauthorized = createApiRequest({
+    urlForPath: path => path,
+    cache,
+    isOnline: () => true,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: "unauthorized" })
+    })
+  });
+  await assert.rejects(
+    unauthorized("/messages/groups/1", { token: "token" }),
+    error => error.status === 401
+  );
 });

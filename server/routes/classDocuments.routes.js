@@ -211,7 +211,7 @@ export function createClassDocumentsRouter({ pool, requireAuth, requireAdmin, st
       let result;
       if (hasActiveRole(req, "professor")) {
         result = await pool.query(
-          `SELECT DISTINCT d.id,d.title,d.course,d.professor,d.description,d.file_name,d.mime_type,d.file_size_bytes,d.created_at
+          `SELECT DISTINCT d.id,d.title,d.course,d.professor,d.description,d.file_name,d.mime_type,d.file_size_bytes,d.created_at,d.university_id,d.faculty_id,d.option_id,d.study_level_id,d.course_id
            FROM documents d
            JOIN professor_invites i ON i.user_id=$1 AND i.is_active=TRUE
            JOIN role_assignments ra ON ra.user_id=i.user_id AND ra.role='professor' AND ra.status='active'
@@ -222,11 +222,11 @@ export function createClassDocumentsRouter({ pool, requireAuth, requireAdmin, st
         );
       } else if (isGeneralAdmin(req)) {
         result = await pool.query(
-          "SELECT id,title,course,professor,description,file_name,mime_type,file_size_bytes,created_at FROM documents WHERE status='approved' AND is_active=TRUE AND storage_bucket='class-documents' ORDER BY created_at DESC LIMIT 500"
+          "SELECT id,title,course,professor,description,file_name,mime_type,file_size_bytes,created_at,university_id,faculty_id,option_id,study_level_id,course_id FROM documents WHERE status='approved' AND is_active=TRUE AND storage_bucket='class-documents' ORDER BY created_at DESC LIMIT 500"
         );
       } else {
         result = await pool.query(
-          `SELECT d.id,d.title,d.course,d.professor,d.description,d.file_name,d.mime_type,d.file_size_bytes,d.created_at
+          `SELECT d.id,d.title,d.course,d.professor,d.description,d.file_name,d.mime_type,d.file_size_bytes,d.created_at,d.university_id,d.faculty_id,d.option_id,d.study_level_id,d.course_id
            FROM documents d
            WHERE d.status='approved' AND d.is_active=TRUE AND d.storage_bucket='class-documents'
              AND (

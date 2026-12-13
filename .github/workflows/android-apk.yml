@@ -8,6 +8,8 @@ on:
     paths:
       - "client/**"
       - "scripts/generate-android-icons.py"
+      - "scripts/install-android-public-documents-plugin.mjs"
+      - "native/android/**"
       - "package.json"
       - "capacitor.config.json"
       - "server/index.js"
@@ -45,6 +47,9 @@ jobs:
 
       - name: Generate Android native project
         run: npx cap add android
+
+      - name: Register Android public documents plugin
+        run: node scripts/install-android-public-documents-plugin.mjs
 
       - name: Sync Capacitor
         run: npx cap sync android

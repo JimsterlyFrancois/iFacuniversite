@@ -4,6 +4,7 @@ import ProfessorManagement from "./ProfessorManagement.jsx";
 import CourseManagement from "./CourseManagement.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { isNativeApp, cacheNativeDocument, getCachedNativeDocument, listCachedNativeDocuments, deleteCachedNativeDocument, getNativePrivateNotes, saveNativePrivateNotes } from "./nativeStorage.js";
+import { fetchOfflineAsset } from "./offlineApiCache.js";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 const destinations = [
@@ -327,13 +328,27 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         const localFiles = isNativeApp() ? await listCachedNativeDocuments().catch(() => []) : [];
         if (isNativeApp()) setCachedDocuments(localFiles);
         try {
-          const [documentsResult, announcementsResult, notificationsResult, classDocumentsResult] = await Promise.all([
+          const [documentsResult, announcementsResult, notificationsResult, classDocumentsResult] = await Promise.allSettled([
             request("/documents", { token }), request("/announcements", { token }), request("/notifications", { token }), request("/class-documents", { token })
           ]);
           if (loadId !== loadSequence.current || active !== "home") return;
-          setItems(documentsResult.data || []);
-          setServiceCounts({ class: (announcementsResult.data || []).length, notifications: (notificationsResult.data || []).length, classDocs: (classDocumentsResult.data || []).length });
-          setUnreadNotificationCount(notificationsResult.unreadCount ?? (notificationsResult.data || []).filter(x => !x.read_at).length);
+          if (documentsResult.status === "fulfilled") {
+            setItems(documentsResult.value.data || []);
+          } else {
+            setItems(localFiles.filter(file => file.kind === "library").map(file => ({
+              ...file, created_at: file.cachedAt, mime_type: "application/pdf", offlineOnly: true
+            })));
+          }
+          const announcementRows = announcementsResult.status === "fulfilled" ? announcementsResult.value.data || [] : [];
+          const notificationRows = notificationsResult.status === "fulfilled" ? notificationsResult.value.data || [] : [];
+          const classDocumentRows = classDocumentsResult.status === "fulfilled" ? classDocumentsResult.value.data || [] : [];
+          setServiceCounts({ class: announcementRows.length, notifications: notificationRows.length, classDocs: classDocumentRows.length });
+          if (notificationsResult.status === "fulfilled") {
+            setUnreadNotificationCount(notificationsResult.value.unreadCount ?? notificationRows.filter(x => !x.read_at).length);
+          }
+          if ([documentsResult, announcementsResult, notificationsResult, classDocumentsResult].some(result => result.status === "rejected")) {
+            setFeedback("Certaines informations ne sont pas encore enregistrées sur cet appareil. Reconnectez-vous pour les charger.");
+          }
         } catch (error) {
           if (loadId !== loadSequence.current || active !== "home") return;
           if (!isNativeApp() || localFiles.length === 0) throw error;
@@ -349,7 +364,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
         if (user.role === "admin") { const adminResult = await request("/admin/announcements", { token }); setAdminAnnouncements(adminResult.data || []); setCanUploadAnnouncementFlyer(Boolean(adminResult.canUploadFlyers)); }
         const decorated = await Promise.all((r.data || []).map(async item => {
           if (!item.has_image) return item;
-          try { const response = await fetch(apiUrl(`/api/v1/announcements/${item.id}/image`), { headers: { Authorization: `Bearer ${token}` } }); if (!response.ok) return item; return { ...item, imageUrl: URL.createObjectURL(await response.blob()) }; } catch { return item; }
+          try { const blob = await fetchOfflineAsset(apiUrl(`/api/v1/announcements/${item.id}/image`), token); return blob ? { ...item, imageUrl: URL.createObjectURL(blob) } : item; } catch { return item; }
         }));
         if (loadId !== loadSequence.current || active !== "class") {
           decorated.forEach(item => { if (item.imageUrl) URL.revokeObjectURL(item.imageUrl); });
@@ -594,6 +609,10 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       const cached = await getCachedNativeDocument(id, "library");
       if (cached) { setPdfViewer({ url: URL.createObjectURL(cached.blob), title: cached.title || title }); return; }
     }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setFeedback("Ce document n’a pas encore été téléchargé. Connectez-vous à Internet et choisissez « Télécharger dans l’application ».");
+      return;
+    }
     return viewPdf(`/api/v1/documents/${id}/download`, title);
   }
   async function viewClassDocument(id, title) {
@@ -601,14 +620,18 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
       const cached = await getCachedNativeDocument(id);
       if (cached) { setPdfViewer({ url: URL.createObjectURL(cached.blob), title: cached.title || title }); return; }
     }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setFeedback("Ce document n’a pas encore été téléchargé. Connectez-vous à Internet et choisissez « Télécharger dans l’application ».");
+      return;
+    }
     return viewPdf(`/api/v1/class-documents/${id}/download`, title);
   }
-  async function downloadClassDocument(id, name) {
+  async function downloadClassDocument(id, name, document = {}) {
     try {
       const response = await fetch(apiUrl(`/api/v1/class-documents/${id}/download`), { headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.message || data.error || "Téléchargement impossible."); }
       const blob = await response.blob();
-      await cacheNativeDocument(id, name || `document-${id}.pdf`, blob);
+      await cacheNativeDocument(id, name || `document-${id}.pdf`, blob, "class", { universityId: document.university_id || user.university_id, facultyId: document.faculty_id || user.faculty_id, programId: document.option_id || user.option_id, courseId: document.course_id });
       setCachedDocuments(await listCachedNativeDocuments());
       setFeedback("Document enregistré dans Mes fichiers iFac. Il reste consultable hors connexion.");
     } catch (error) { setFeedback(error.message); }
@@ -973,7 +996,7 @@ export default function StudentShell({ token, user, onLogout, request, onOpenGen
             <label className="field">Fichier PDF<input name="file" type="file" accept="application/pdf,.pdf" required /></label>
             <button className="theme-button" disabled={busy || (user.role === "professor" && !professorAssignments.some(a=>String(a.course_id)===String(classDocCourse)))}>Publier le document</button>
           </form>}
-          <div className="document-toolbar class-document-toolbar"><strong>Documents approuvés pour ma classe ou mes cours</strong><div className="document-view-switch" role="group" aria-label="Mode d’affichage"><button type="button" className={documentViewMode === "grid" ? "selected" : ""} aria-pressed={documentViewMode === "grid"} onClick={() => changeDocumentView("grid")}>Carré</button><button type="button" className={documentViewMode === "list" ? "selected" : ""} aria-pressed={documentViewMode === "list"} onClick={() => changeDocumentView("list")}>En ligne</button></div></div><section className={`student-card student-data-list class-document-library ${documentViewMode === "grid" ? "document-grid-mode" : "document-list-mode"}`}>{classDocuments.length === 0 ? <p>Aucun document approuvé pour le moment.</p> : classDocuments.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>{item.course} {item.professor ? `· ${item.professor}` : ""}</p>{item.description && <p>{item.description}</p>}<div className="document-cover-row"><PdfCoverPreview id={item.id} title={item.title} token={token} endpoint={`/api/v1/class-documents/${item.id}/download`} compact={documentViewMode === "list"} /><div className="document-cover-details"><strong>{item.title}</strong><p>{item.course} {item.professor ? `· ${item.professor}` : ""}</p>{item.description && <p>{item.description}</p>}<button className="theme-button" onClick={() => viewClassDocument(item.id,item.title)}>Lire le PDF</button>{isNativeApp() && !isDocumentCached("class", item.id) && <button className="theme-button" onClick={() => downloadClassDocument(item.id,item.file_name)}>Télécharger dans l’application</button>}{isNativeApp() && isDocumentCached("class", item.id) && <small className="cached-document-label">Déjà disponible hors connexion</small>}</div></div></article>)}</section>
+          <div className="document-toolbar class-document-toolbar"><strong>Documents approuvés pour ma classe ou mes cours</strong><div className="document-view-switch" role="group" aria-label="Mode d’affichage"><button type="button" className={documentViewMode === "grid" ? "selected" : ""} aria-pressed={documentViewMode === "grid"} onClick={() => changeDocumentView("grid")}>Carré</button><button type="button" className={documentViewMode === "list" ? "selected" : ""} aria-pressed={documentViewMode === "list"} onClick={() => changeDocumentView("list")}>En ligne</button></div></div><section className={`student-card student-data-list class-document-library ${documentViewMode === "grid" ? "document-grid-mode" : "document-list-mode"}`}>{classDocuments.length === 0 ? <p>Aucun document approuvé pour le moment.</p> : classDocuments.map(item => <article className="student-data-item" key={item.id}><strong>{item.title}</strong><p>{item.course} {item.professor ? `· ${item.professor}` : ""}</p>{item.description && <p>{item.description}</p>}<div className="document-cover-row"><PdfCoverPreview id={item.id} title={item.title} token={token} endpoint={`/api/v1/class-documents/${item.id}/download`} compact={documentViewMode === "list"} /><div className="document-cover-details"><strong>{item.title}</strong><p>{item.course} {item.professor ? `· ${item.professor}` : ""}</p>{item.description && <p>{item.description}</p>}<button className="theme-button" onClick={() => viewClassDocument(item.id,item.title)}>Lire le PDF</button>{isNativeApp() && !isDocumentCached("class", item.id) && <button className="theme-button" onClick={() => downloadClassDocument(item.id,item.file_name,item)}>Télécharger dans l’application</button>}{isNativeApp() && isDocumentCached("class", item.id) && <small className="cached-document-label">Déjà disponible hors connexion</small>}</div></div></article>)}</section>
         </>}
         {active === "groupAdmin" && user.role === "admin" && <div className="profile-tools-grid">              <form className="student-card note-form profile-tool-card" onSubmit={createGroup}>
                 <div className="profile-tool-heading"><span className="profile-tool-icon">GROUPE</span><div><h3>Groupes de messagerie</h3><p>Créer un groupe selon le parcours.</p></div></div>
