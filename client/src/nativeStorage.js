@@ -109,21 +109,11 @@ function safeFolderId(value) {
 }
 
 function androidDocumentFolder(kind, metadata = {}) {
-  if (kind === "library") return "DOCUMENTS/SHARED";
-  if (kind === "attachment-image") return "COMMUNICATION/ATTACHMENTS/IMAGES";
-  if (kind === "attachment-audio") return "COMMUNICATION/ATTACHMENTS/AUDIO";
-  if (kind === "attachment-document") return "COMMUNICATION/ATTACHMENTS/DOCUMENTS";
-  if (kind === "attachment-other") return "COMMUNICATION/ATTACHMENTS/OTHER";
-  if (kind === "recording") return "AUDIO/RECORDINGS";
-  if (kind === "transcription") return "AUDIO/TRANSCRIPTIONS";
-  const universityId = safeFolderId(metadata.universityId);
-  const facultyId = safeFolderId(metadata.facultyId);
-  const programId = safeFolderId(metadata.programId);
-  const courseId = safeFolderId(metadata.courseId);
-  if (universityId && facultyId && programId && courseId) {
-    return "DOCUMENTS/UNIVERSITIES/" + universityId + "/FACULTIES/" + facultyId + "/PROGRAMS/" + programId + "/COURSES/" + courseId;
-  }
-  return "DOCUMENTS/IMPORTS";
+  if (kind === "recording" || kind === "transcription" || kind === "attachment-audio") return "iFac audio";
+  if (kind === "announcement" || kind === "announcement-image" || kind === "attachment-announcement" || kind === "attachment-image") return "iFac annonces";
+  // Course, library, and ordinary document attachments share one visible folder.
+  // The encrypted filename and private index retain the original title and metadata.
+  return "iFac document";
 }
 
 function safeDocumentFileName(title, id) {
