@@ -73,6 +73,10 @@ test("read-only requests retry temporary server responses once", async () => {
     urlForPath: path => path,
     retryDelayMs: 0,
     waitImpl: async () => {},
+    cache: {
+      get: async () => ({ data: ["stale-cache"] }),
+      put: async () => true
+    },
     fetchImpl: async () => {
       calls += 1;
       return calls === 1 ? unavailable(503) : ok({ data: [] });
