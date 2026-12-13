@@ -10,6 +10,7 @@ const PREFIX = "ifac-universite";
 const INDEX_KEY = "offline_documents_index";
 const SESSION_USER_KEY = "session_user";
 const DOCUMENT_KEY_KEY = "document_vault_key_v1";
+const OFFLINE_API_CACHE_KEY_KEY = "offline_api_cache_key_v1";
 let initialized;
 
 async function ensureNativeStorage() {
@@ -141,6 +142,37 @@ function toBase64(buffer) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
   }
   return btoa(binary);
+}
+
+async function getOfflineApiCacheKey() {
+  if (!android) return null;
+  await ensureNativeStorage();
+  let encodedKey;
+  try {
+    encodedKey = await SecureStorage.get(OFFLINE_API_CACHE_KEY_KEY);
+  } catch {
+    throw new Error("ifac_offline_cache_key_unavailable");
+  }
+  if (typeof encodedKey !== "string" || !encodedKey) {
+    const rawKey = createDocumentKey();
+    encodedKey = toBase64(rawKey);
+    await SecureStorage.set(OFFLINE_API_CACHE_KEY_KEY, encodedKey);
+  }
+  return crypto.subtle.importKey("raw", fromBase64(encodedKey), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+export async function protectOfflineApiCacheValue(value) {
+  if (!android) return { protected: false, value };
+  const key = await getOfflineApiCacheKey();
+  const encrypted = await encryptDocument(new TextEncoder().encode(JSON.stringify(value)), key);
+  return { protected: true, payload: toBase64(encrypted) };
+}
+
+export async function restoreOfflineApiCacheValue(record) {
+  if (!record || record.protected !== true) return record?.value ?? record;
+  const key = await getOfflineApiCacheKey();
+  const decrypted = await decryptDocument(fromBase64(record.payload), key);
+  return JSON.parse(new TextDecoder().decode(decrypted));
 }
 
 async function getDocumentVaultKey() {
