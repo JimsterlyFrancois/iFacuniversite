@@ -79,11 +79,11 @@ export function createApiRequest({
       if (!response.ok) {
         const error = new Error(data?.message || data?.error || `http_${response.status}`);
         error.status = response.status;
-        if (cacheable && RETRYABLE_STATUS_CODES.has(response.status) && cached !== undefined) return cached;
         if (canRetry && RETRYABLE_STATUS_CODES.has(response.status) && attempt + 1 < maxAttempts) {
           await waitImpl(retryDelayMs);
           continue;
         }
+        if (cacheable && RETRYABLE_STATUS_CODES.has(response.status) && cached !== undefined) return cached;
         throw error;
       }
 
