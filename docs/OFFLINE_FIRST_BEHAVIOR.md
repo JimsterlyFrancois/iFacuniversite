@@ -8,7 +8,15 @@
 - Si le téléphone est hors ligne, une réponse précédemment enregistrée est renvoyée immédiatement.
 - En cas de coupure réseau ou d’erreur serveur temporaire, le dernier résultat disponible peut être présenté.
 - Les réponses 401 et 403 ne sont jamais remplacées par des données privées mises en cache.
-- Les opérations d’écriture (envoyer un message, modifier une note distante, marquer une notification comme lue, etc.) ne sont ni simulées ni mises en file automatiquement hors connexion. Elles nécessitent le réseau ; les contenus déjà reçus restent consultables.
+- Les opérations d’écriture ne sont pas simulées ni envoyées automatiquement hors connexion. Elles nécessitent le réseau ; les contenus déjà reçus restent consultables.
+
+## Synchronisation en ligne
+
+- Neon Realtime signale les changements distants et déclenche l’actualisation des écrans actifs.
+- Au retour au premier plan et au retour du réseau, iFac recrée la connexion temps réel pour éviter de conserver un WebSocket mobile devenu inactif.
+- La reconnexion utilise un délai progressif plafonné, afin de ne pas saturer une connexion faible.
+- Après reconnexion, les écrans relisent les données autorisées depuis l’API ; le cache local reste le repli en cas d’échec réseau.
+- Les formulaires en cours d’édition ne sont pas interrompus par une actualisation en arrière-plan.
 
 ## Documents
 
@@ -18,12 +26,18 @@
 - À l’ouverture, iFac déchiffre le document depuis son index sécurisé. Un document non téléchargé n’est pas présenté comme disponible hors connexion.
 - Au premier démarrage de cette version, Android crée un fichier d’information visible dans le dossier racine afin que Documents/iFac Universite/ apparaisse même avant le premier téléchargement.
 
-## Amorçage et limites
+## Mises à jour de l’application
 
-- Pour préparer le mode hors connexion après installation de cette version, ouvrir une fois l’application avec Internet et visiter les sections à conserver, notamment Messagerie et Notifications. Seules les données déjà reçues par l’application peuvent être consultées hors connexion.
-- Les messages créés sur un autre appareil après la dernière synchronisation ne peuvent pas apparaître sans connexion.
+- Les mises à jour OTA sont désactivées et le mécanisme Live Update est retiré.
+- Toute nouvelle version de l’application doit être distribuée sous forme d’un APK signé et installée explicitement.
+- Les mises à jour de données et de messages continuent par l’API et Neon Realtime ; elles ne nécessitent pas une mise à jour de l’APK.
+
+## Limites et essais
+
+- Les messages créés sur un autre appareil pendant une période hors connexion apparaissent après le retour du réseau et la synchronisation réussie.
+- Les opérations d’écriture hors connexion ne sont pas encore mises en file d’attente ; l’utilisateur doit les renvoyer après le retour du réseau.
 - La suppression des données de l’application par Android, la désinstallation, l’effacement du stockage WebView ou une réinitialisation de l’appareil peut supprimer les caches locaux.
 - Les pièces jointes de conversation ne sont pas encore automatiquement téléchargées avec le texte de la conversation ; elles nécessitent leur propre téléchargement avant consultation hors connexion.
 - Les essais sur appareil Android physique restent obligatoires : premier lancement, dossier visible, conversation après fermeture/réouverture, mode avion, document téléchargé, document non téléchargé et retour du réseau.
 
-Aucun changement de base de données, aucune migration Neon, aucune fusion, aucun déploiement de production et aucune OTA ne font partie de cette branche.
+Aucun changement de base de données, aucune migration Neon, aucune fusion et aucun déploiement de production ne font partie de cette branche.
