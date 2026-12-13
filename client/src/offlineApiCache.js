@@ -1,3 +1,5 @@
+import { protectOfflineApiCacheValue, restoreOfflineApiCacheValue } from "./nativeStorage.js";
+
 const DB_NAME = "ifac-offline-data";
 const STORE_NAME = "responses";
 const DB_VERSION = 1;
@@ -58,13 +60,13 @@ function transactionRequest(request) {
 export async function getOfflineApiResponse(url, token) {
   const key = await makeKey(url, token);
   const db = await openDatabase();
-  if (!db) return memoryFallback.has(key) ? memoryFallback.get(key) : undefined;
+  if (!db) return memoryFallback.has(key) ? restoreOfflineApiCacheValue(memoryFallback.get(key)) : undefined;
   try {
     const tx = db.transaction(STORE_NAME, "readonly");
     const record = await transactionRequest(tx.objectStore(STORE_NAME).get(key));
-    return record ? record.data : undefined;
+    return record ? await restoreOfflineApiCacheValue(record.data) : undefined;
   } catch {
-    return memoryFallback.has(key) ? memoryFallback.get(key) : undefined;
+    return memoryFallback.has(key) ? restoreOfflineApiCacheValue(memoryFallback.get(key)) : undefined;
   }
 }
 
@@ -72,12 +74,13 @@ export async function putOfflineApiResponse(url, token, data) {
   const key = await makeKey(url, token);
   const db = await openDatabase();
   if (!db) {
-    memoryFallback.set(key, data);
+    memoryFallback.set(key, await protectOfflineApiCacheValue(data));
     return false;
   }
   try {
+    const protectedData = await protectOfflineApiCacheValue(data);
     const tx = db.transaction(STORE_NAME, "readwrite");
-    tx.objectStore(STORE_NAME).put({ key, data, savedAt: Date.now() });
+    tx.objectStore(STORE_NAME).put({ key, data: protectedData, savedAt: Date.now() });
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error || new Error("offline_cache_write_failed"));
@@ -85,7 +88,7 @@ export async function putOfflineApiResponse(url, token, data) {
     });
     return true;
   } catch {
-    memoryFallback.set(key, data);
+    memoryFallback.set(key, await protectOfflineApiCacheValue(data));
     return false;
   }
 }
