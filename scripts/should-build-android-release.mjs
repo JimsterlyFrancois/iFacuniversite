@@ -7,8 +7,6 @@ const NATIVE_FILES = new Set([
   // Changes in these files alter the web app bundled in the signed APK.
   "client/src/apiBase.js",
   "client/src/apiRequest.js",
-  "client/src/otaUpdates.js",
-  "client/src/otaManifest.js",
   // Secure Android session storage changes must ship in a fresh native binary.
   "client/src/nativeStorage.js",
   "client/public/ifac-logo.svg",
@@ -25,9 +23,7 @@ export function hasNativeDependencyChanges(previousPackage, currentPackage) {
   const names = new Set();
   for (const source of [previousPackage, currentPackage]) {
     for (const group of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
-      for (const name of Object.keys(source?.[group] ?? {})) {
-        if (NATIVE_PACKAGE_PATTERN.test(name)) names.add(name);
-      }
+      for (const name of Object.keys(source?.[group] ?? {})) names.add(name);
     }
   }
 
@@ -74,9 +70,7 @@ async function main() {
 
   if (eventName !== "workflow_dispatch" && before && !/^0+$/.test(before) && sha) {
     changedFiles = execFileSync("git", ["diff", "--name-only", before, sha], { encoding: "utf8" })
-      .split("\n")
-      .map(value => value.trim())
-      .filter(Boolean);
+      .split("\n").map(value => value.trim()).filter(Boolean);
 
     if (changedFiles.includes("package.json")) {
       try {
@@ -90,23 +84,14 @@ async function main() {
   }
 
   const required = shouldBuildAndroidRelease({
-    eventName,
-    refType,
-    before,
-    changedFiles,
-    previousPackage,
-    currentPackage
+    eventName, refType, before, changedFiles, previousPackage, currentPackage
   });
 
   console.info(required
     ? "[Android release] A native or embedded mobile change was detected; build required."
     : "[Android release] Unrelated change detected; signed APK build skipped.");
 
-  if (process.env.GITHUB_OUTPUT) {
-    await appendFile(process.env.GITHUB_OUTPUT, `required=${required}\n`);
-  }
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `required=${required}\n`);
 }
 
-if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
-  await main();
-}
+if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) await main();
