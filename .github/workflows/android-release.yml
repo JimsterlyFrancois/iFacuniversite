@@ -14,6 +14,8 @@ on:
       - "client/src/nativeStorage.js"
       - "client/src/apiBase.js"
       - "client/src/apiRequest.js"
+      - "client/src/realtimeSync.js"
+      - "client/src/realtimeSyncPolicy.js"
       - "client/public/ifac-logo.svg"
       - "scripts/generate-android-icons.py"
       - "scripts/install-android-public-documents-plugin.mjs"
