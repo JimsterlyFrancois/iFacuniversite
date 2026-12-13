@@ -23,6 +23,12 @@ export function isNativeApp() {
   return native;
 }
 
+export async function ensureNativeDocumentRoot() {
+  if (!android) return false;
+  await IfacPublicDocuments.ensureRoot();
+  return true;
+}
+
 async function readSecureValue(key, fallback = null) {
   if (!(await ensureNativeStorage())) return fallback;
   try {
